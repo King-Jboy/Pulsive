@@ -7,6 +7,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const verify = require("./lib/verify");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -40,6 +41,7 @@ const NIGERIAN_STATES = LGAS[Object.keys(LGAS)[0]] ? Object.keys(LGAS) : FALLBAC
 
 function seed() {
   return {
+    audit: [],
     donors: [
       {
         id: "don_seed_1",
@@ -51,6 +53,7 @@ function seed() {
         ninHash: hashNin("00000000001"),
         ninLast4: "0001",
         ninVerified: true,
+        verification: { provider: "seed", reference: "SEED-0001", verifiedAt: "2026-08-02T09:10:00.000Z", verdict: "match" },
         available: true,
         donations: 4,
         createdAt: "2026-08-02T09:12:00.000Z",
@@ -65,6 +68,7 @@ function seed() {
         ninHash: hashNin("00000000002"),
         ninLast4: "0002",
         ninVerified: true,
+        verification: { provider: "seed", reference: "SEED-0002", verifiedAt: "2026-08-19T14:38:00.000Z", verdict: "match" },
         available: true,
         donations: 1,
         createdAt: "2026-08-19T14:40:00.000Z",
@@ -79,9 +83,12 @@ function seed() {
         cacNumber: "RC 0000142",
         state: "Oyo",
         city: "Ibadan",
+        lat: 7.3775,
+        lon: 3.947,
         email: "bloodbank@uchibadan.ng",
         phone: "08050000001",
         status: "verified",
+        verification: { provider: "seed", reference: "CAC-0000142", verifiedAt: "2026-07-11T08:00:00.000Z", verdict: "verified" },
         createdAt: "2026-07-11T08:00:00.000Z",
       },
       {
@@ -92,9 +99,12 @@ function seed() {
         cacNumber: "RC 0000917",
         state: "Lagos",
         city: "Idi-Araba",
+        lat: 6.5019,
+        lon: 3.3545,
         email: "bloodbank@luth.ng",
         phone: "08050000002",
         status: "verified",
+        verification: { provider: "seed", reference: "CAC-0000917", verifiedAt: "2026-07-20T10:30:00.000Z", verdict: "verified" },
         createdAt: "2026-07-20T10:30:00.000Z",
       },
     ],
@@ -133,6 +143,14 @@ function load() {
 function save(db) {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+}
+
+/** Every verification attempt is recorded: who, when, which provider, outcome.
+ *  The raw NIN or vNIN is never written here, only its hash and last 4. */
+function audit(db, entry) {
+  db.audit = db.audit || [];
+  db.audit.unshift({ id: id("aud"), at: new Date().toISOString(), ...entry });
+  db.audit = db.audit.slice(0, 500);
 }
 
 /* ------------------------------------------------------------ validation --- */
@@ -257,6 +275,117 @@ const routes = {
     return { states: NIGERIAN_STATES, total: NIGERIAN_STATES.reduce((s, k) => s + (LGAS[k] || []).length, 0) };
   },
 
+  /* ------------------------------------------------- verification api --- */
+
+  "GET /api/verify/config": async () => verify.config(),
+
+  /** Check a NIN / vNIN and cross-check the name, date of birth and phone the
+   *  user typed. Returns a signed ticket the registration call must present. */
+  "POST /api/verify/nin": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+
+    // Consent is checked before anything is billed, and before rate limiting,
+    // so a user who has not agreed is told why rather than seeing a limit error.
+    if (body.consent !== true) {
+      audit(db, { kind: "identity", outcome: "no_consent" });
+      save(db);
+      return fail(400, "Consent is required to check a NIN.", "consent");
+    }
+
+    const identifier = String(body.vnin || body.nin || "").trim();
+    const limiter = verify.rateLimit(`nin:${hashNin(identifier)}`);
+    if (!limiter.allowed) {
+      audit(db, { kind: "identity", identifierHash: hashNin(identifier), outcome: "rate_limited" });
+      save(db);
+      return fail(429, "Too many verification attempts for this ID. Try again later.");
+    }
+
+    const result = await verify.verifyIdentity(body);
+    const record = {
+      kind: "identity",
+      identifierHash: hashNin(identifier),
+      identifierLast4: identifier.replace(/\D/g, "").slice(-4),
+      provider: result.provider || verify.CONFIG.identityProvider,
+      reference: result.reference || null,
+      outcome: result.ok ? result.verdict : "failed",
+      nameScore: result.checks?.find((c) => c.field === "name")?.data?.score ?? null,
+    };
+    audit(db, record);
+    save(db);
+
+    if (!result.ok) return { ...result };
+    if (result.verdict === "mismatch") {
+      return {
+        ...result,
+        ticket: null,
+        error: "Your details do not match the NIN record. Check the name and date of birth.",
+      };
+    }
+    return {
+      ...result,
+      ticket: verify.issueTicket("identity", {
+        identifierHash: hashNin(identifier),
+        reference: result.reference,
+        verdict: result.verdict,
+        nameScore: result.checks.find((c) => c.field === "name")?.data?.score ?? null,
+      }),
+    };
+  },
+
+  /** Confirm a hospital against the Corporate Affairs Commission register. */
+  "POST /api/verify/hospital": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const rc = String(body.rcNumber || "").replace(/\D/g, "");
+    const limiter = verify.rateLimit(`cac:${rc}`);
+    if (!limiter.allowed) return fail(429, "Too many CAC lookups for this RC number.");
+
+    const result = await verify.verifyHospital(body);
+    audit(db, {
+      kind: "hospital",
+      identifierHash: hashLicense(rc || "unknown"),
+      provider: result.provider || verify.CONFIG.cacProvider,
+      reference: result.reference || null,
+      outcome: result.ok ? result.verdict : "failed",
+    });
+    save(db);
+
+    if (!result.ok) return { ...result };
+    return {
+      ...result,
+      ticket: result.verdict === "verified"
+        ? verify.issueTicket("hospital", { rcNumber: rc, reference: result.reference, verdict: result.verdict })
+        : null,
+    };
+  },
+
+  /** Turn the device position into a state / LGA and measure distance to a hospital. */
+  "POST /api/verify/location": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const hospital = body.hospitalId ? db.hospitals.find((h) => h.id === body.hospitalId) : null;
+    const result = await verify.verifyLocation({ ...body, hospital });
+    audit(db, {
+      kind: "location",
+      provider: result.provider || verify.CONFIG.geoProvider,
+      outcome: result.ok ? (result.warning ? "flagged" : "ok") : "failed",
+      state: result.location?.state || null,
+      stateMatches: result.stateMatches ?? null,
+      distanceKm: result.distanceKm ?? null,
+    });
+    save(db);
+    if (!result.ok) return { ...result };
+    return { ...result, hospital: hospital ? { id: hospital.id, name: hospital.name, city: hospital.city } : null };
+  },
+
+  "GET /api/verify/audit": async (req, res, url) => {
+    const db = load();
+    const kind = url.searchParams.get("kind");
+    const list = (db.audit || []).filter((a) => !kind || a.kind === kind).slice(0, 50);
+    return { count: (db.audit || []).length, entries: list };
+  },
+
   "GET /api/stats": async () => {
     const db = load();
     const open = db.requests.filter((r) => r.status === "open");
@@ -333,6 +462,18 @@ const routes = {
     const body = await readBody(req);
     const db = load();
 
+    // Registration must be backed by a fresh identity check. The ticket is
+    // signed, expires in 15 minutes, and carries the hash of the NIN that was
+    // checked, so it cannot be reused for a different person.
+    const ticket = verify.readTicket(body.ticket);
+    if (!ticket || ticket.kind !== "identity") {
+      return fail(400, "Verify your NIN before creating a donor account.", "nin");
+    }
+    const identifier = String(body.nin || body.vnin || "").replace(/\D/g, "");
+    if (!identifier || hashNin(identifier) !== ticket.identifierHash) {
+      return fail(400, "That NIN was not the one you verified. Check it again.", "nin");
+    }
+
     const ninError = validateNin(body.nin);
     if (ninError) return fail(400, ninError, "nin");
     const typeError = validateBloodType(body.bloodType);
@@ -369,11 +510,22 @@ const routes = {
       ninHash: hashNin(ninDigits),
       ninLast4: ninDigits.slice(-4),
       ninVerified: true,
+      verification: {
+        provider: ticket.provider || verify.CONFIG.identityProvider,
+        reference: ticket.reference,
+        verifiedAt: new Date().toISOString(),
+        verdict: ticket.verdict,
+        nameScore: ticket.nameScore,
+      },
+      location: body.location
+        ? { state: body.location.state, city: body.location.city, lga: body.location.lga, at: body.location.at, distanceKm: body.location.distanceKm ?? null, warning: body.location.warning ?? null }
+        : null,
       available: true,
       donations: 0,
       createdAt: new Date().toISOString(),
     };
     db.donors.push(donor);
+    audit(db, { kind: "donor_registered", identifierHash: donor.ninHash, reference: ticket.reference, outcome: "registered" });
     save(db);
 
     const matches = db.requests.filter(
@@ -425,6 +577,14 @@ const routes = {
     const body = await readBody(req);
     const db = load();
 
+    const ticket = verify.readTicket(body.ticket);
+    if (!ticket || ticket.kind !== "hospital") {
+      return fail(400, "Confirm your hospital on the CAC register before submitting.", "cacNumber");
+    }
+    if (ticket.rcNumber !== String(body.cacNumber || "").replace(/\D/g, "")) {
+      return fail(400, "That RC number is not the one you verified. Check it again.", "cacNumber");
+    }
+
     const licenseError = validateLicenseId(body.licenseId);
     if (licenseError) return fail(400, licenseError, "licenseId");
     if (!body.name || !String(body.name).trim()) return fail(400, "Hospital name is required.", "name");
@@ -454,14 +614,28 @@ const routes = {
       city: String(body.city || "").trim(),
       email: String(body.email || "").trim(),
       phone: phoneInput.replace(/\s/g, ""),
-      status: "pending",
+      lat: body.location?.lat ?? null,
+      lon: body.location?.lon ?? null,
+      // A CAC hit with a matching name and an active licence goes live; anything
+      // weaker waits for a human.
+      status: ticket.verdict === "verified" ? "verified" : "pending",
+      verification: {
+        provider: verify.CONFIG.cacProvider,
+        reference: ticket.reference,
+        verifiedAt: new Date().toISOString(),
+        verdict: ticket.verdict,
+      },
       createdAt: new Date().toISOString(),
     };
     db.hospitals.push(hospital);
+    audit(db, { kind: "hospital_registered", identifierHash: hospital.licenseHash, reference: ticket.reference, outcome: hospital.status });
     save(db);
     return {
       hospital: publicHospital(hospital),
-      message: "License submitted for review. You can post requests once a Pulsive admin verifies it.",
+      message:
+        hospital.status === "verified"
+          ? "CAC record confirmed. Your hospital is live on Pulsive."
+          : "License submitted for review. You can post requests once a Pulsive admin verifies it.",
     };
   },
 
@@ -497,6 +671,8 @@ function publicDonor(d) {
     phone: d.phone ? d.phone.replace(/(\d{3})(?=\d)/g, "$1 ") : "",
     ninLast4: d.ninLast4,
     ninVerified: d.ninVerified,
+    verification: d.verification || null,
+    location: d.location || null,
     available: d.available,
     donations: d.donations,
   };
@@ -507,11 +683,15 @@ function publicHospital(h) {
     id: h.id,
     name: h.name,
     licenseId: h.licenseId,
+    cacNumber: h.cacNumber,
     state: h.state,
     city: h.city,
+    lat: h.lat ?? null,
+    lon: h.lon ?? null,
     email: h.email,
     phone: h.phone,
     status: h.status,
+    verification: h.verification || null,
   };
 }
 
