@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Request blood | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="/requests.html">Find blood</a>
+</header>
+
+<main class="form-page">
+  <form class="form-card" id="requestForm" novalidate>
+    <h1>Request blood</h1>
+    <p class="sub">For patients and families. Register with the patient&rsquo;s NIN and we alert matching donors near the hospital.</p>
+
+    <div class="notice" data-notice hidden></div>
+
+    <div class="field">
+      <label for="hospitalId">Hospital (must be on Pulsive)</label>
+      <select id="hospitalId" name="hospitalId"></select>
+    </div>
+
+    <div class="field">
+      <label for="patientName">Patient full name</label>
+      <input id="patientName" name="patientName" placeholder="Chukwuemeka Eze" required />
+    </div>
+
+    <div class="field">
+      <label for="patientNin">Patient NIN</label>
+      <input id="patientNin" name="patientNin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" required />
+      <div class="hint">Required to prevent fake or duplicate requests.</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label id="btLabel">Blood type needed</label>
+        <div class="chips" data-blood-types role="group" aria-labelledby="btLabel"></div>
+      </div>
+      <div class="field">
+        <label for="units">Units needed</label>
+        <input id="units" name="units" type="number" min="1" max="20" value="1" required />
+      </div>
+    </div>
+
+    <div class="field">
+      <label id="urgLabel">Urgency</label>
+      <div class="chips" id="urgencyChips" role="group" aria-labelledby="urgLabel">
+        <button type="button" class="chip" data-urgency="critical" aria-pressed="true">Critical (hours)</button>
+        <button type="button" class="chip" data-urgency="week" aria-pressed="false">This week</button>
+        <button type="button" class="chip" data-urgency="scheduled" aria-pressed="false">Scheduled</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="notes">Notes for donors (optional)</label>
+      <textarea id="notes" name="notes" rows="3" placeholder="Emergency surgery, theatre booked for tomorrow morning."></textarea>
+    </div>
+
+    <button class="btn btn-primary btn-block" type="submit">Post request</button>
+  </form>
+</main>
+
+<footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>Requests are visible to verified donors of the matching type</span><span>&copy; 2026 Pulsive Health</span></div></footer>
+
+<script src="/app.js"></script>
+<script>
+  Pulsive.loadMeta().then(async () => {
+    const hospitals = await Pulsive.api("/api/hospitals");
+    const sel = document.getElementById("hospitalId");
+    sel.add(new Option("Select a hospital", ""));
+    hospitals.forEach((h) => sel.add(new Option(`${h.name} (${h.state})`, h.id)));
+    const saved = Pulsive.store.get("pulsive.hospital");
+    if (saved && saved.id) sel.value = saved.id;
+  });
+
+  const urg = document.getElementById("urgencyChips");
+  urg.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-urgency]");
+    if (!b) return;
+    urg.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    b.setAttribute("aria-pressed", "true");
+  });
+
+  Pulsive.wireForm({
+    form: document.getElementById("requestForm"),
+    endpoint: "/api/requests",
+    formatPayload: (fd) => ({
+      hospitalId: fd.get("hospitalId"),
+      patientName: fd.get("patientName"),
+      patientNin: String(fd.get("patientNin") || "").replace(/\D/g, ""),
+      bloodType: Pulsive.selectedBloodType(),
+      units: Number(fd.get("units")),
+      urgency: urg.querySelector('[aria-pressed="true"]').dataset.urgency,
+      notes: fd.get("notes"),
+    }),
+    onSuccess: (result) => {
+      const n = document.querySelector("[data-notice]");
+      n.textContent = `Request posted. ${result.matchedDonors} verified donor(s) of type ${result.request.bloodType} in ${result.request.state} have been alerted.`;
+      n.appendChild(document.createElement("br"));
+      n.appendChild(document.createElement("br"));
+      const a = document.createElement("a");
+      a.className = "btn btn-primary btn-block";
+      a.href = "/requests.html";
+      a.textContent = "View open requests";
+      n.appendChild(a);
+    },
+  });
+  Pulsive.loadStats();
+</script>
+</body>
+</html>

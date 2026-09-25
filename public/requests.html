@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Find blood | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <nav class="links" aria-label="Main">
+    <a href="/requests.html">Find blood</a>
+    <a href="/donor.html">Donate</a>
+    <a href="/hospital.html">For hospitals</a>
+  </nav>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="/donor.html">Register as donor</a>
+</header>
+
+<main class="wrap section">
+  <h1 style="font-size:40px;margin:0 0 8px;">Open blood requests</h1>
+  <p class="pill-count" id="openCount">loading...</p>
+
+  <div class="toolbar" style="margin-top:24px;">
+    <div class="field">
+      <label for="filterType">Blood type</label>
+      <select id="filterType"><option value="">All types</option></select>
+    </div>
+    <div class="field">
+      <label for="filterState">State</label>
+      <select id="filterState"><option value="">All states</option></select>
+    </div>
+  </div>
+
+  <div class="board" id="board" aria-live="polite">
+    <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+  </div>
+</main>
+
+<footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>Lagos &middot; Abuja &middot; Kano &middot; Port Harcourt</span><span>&copy; 2026 Pulsive Health</span></div></footer>
+
+<script src="/app.js"></script>
+<script>
+  Pulsive.loadMeta().then(() => {
+    const donor = Pulsive.store.get("pulsive.donor");
+    const type = document.getElementById("filterType");
+    const state = document.getElementById("filterState");
+    if (donor) {
+      if ([...type.options].some((o) => o.value === donor.bloodType)) type.value = donor.bloodType;
+      if ([...state.options].some((o) => o.value === donor.state)) state.value = donor.state;
+    }
+    const draw = () => Pulsive.renderRequestBoard({ board: "board", typeSelect: "filterType", stateSelect: "filterState", showRespond: !!donor, donorId: donor ? donor.id : null });
+    type.addEventListener("change", draw);
+    state.addEventListener("change", draw);
+    draw();
+    setInterval(draw, 30000);
+  });
+  Pulsive.loadStats();
+</script>
+</body>
+</html>

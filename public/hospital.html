@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Register your hospital | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="/requests.html">Find blood</a>
+</header>
+
+<main class="form-page">
+  <form class="form-card" id="hospitalForm" novalidate>
+    <h1>Register your hospital</h1>
+    <p class="sub">For licensed hospitals, clinics, and blood banks. We verify every license ID before requests go live.</p>
+
+    <div class="notice" data-notice hidden></div>
+
+    <div class="field">
+      <label for="name">Hospital name</label>
+      <input id="name" name="name" placeholder="University College Hospital" required />
+    </div>
+
+    <div class="field">
+      <label for="licenseId">Hospital license ID</label>
+      <input id="licenseId" name="licenseId" class="mono" placeholder="MOH-LAG-00113" required />
+      <div class="hint">Your Ministry of Health or state hospital license number, like MOH-LAG-00113.</div>
+    </div>
+
+    <div class="field">
+      <label for="cacNumber">CAC registration number</label>
+      <input id="cacNumber" name="cacNumber" class="mono" placeholder="RC 0000142" />
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="state">State</label>
+        <select id="state" name="state" data-states></select>
+      </div>
+      <div class="field">
+        <label for="city">City / LGA</label>
+        <input id="city" name="city" placeholder="Idi-Araba" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="email">Contact person email</label>
+        <input id="email" name="email" type="email" placeholder="bloodbank@hospital.ng" autocomplete="email" />
+      </div>
+      <div class="field">
+        <label for="phone">Phone</label>
+        <input id="phone" name="phone" placeholder="0805 000 0000" inputmode="tel" autocomplete="tel" />
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-block" type="submit">Submit for verification</button>
+  </form>
+</main>
+
+<footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>License IDs are hashed at rest</span><span>&copy; 2026 Pulsive Health</span></div></footer>
+
+<script src="/app.js"></script>
+<script>
+  Pulsive.loadMeta();
+  Pulsive.wireForm({
+    form: document.getElementById("hospitalForm"),
+    endpoint: "/api/hospitals",
+    onSuccess: (result) => {
+      Pulsive.store.set("pulsive.hospital", result.hospital);
+      const n = document.querySelector("[data-notice]");
+      n.textContent = `${result.hospital.name} saved. ${result.message}`;
+      n.appendChild(document.createElement("br"));
+      n.appendChild(document.createElement("br"));
+      const a = document.createElement("a");
+      a.className = "btn btn-primary btn-block";
+      a.href = "/request.html";
+      a.textContent = "Post a blood request";
+      n.appendChild(a);
+    },
+  });
+  Pulsive.loadStats();
+</script>
+</body>
+</html>

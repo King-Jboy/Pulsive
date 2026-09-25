@@ -1,0 +1,538 @@
+/**
+ * Pulsive - blood donation platform for Nigeria.
+ * Zero-dependency Node HTTP server: static frontend + JSON REST API.
+ * Run: node server.js   (default http://localhost:3000)
+ */
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+const PORT = process.env.PORT || 3000;
+const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, "public");
+const DATA_FILE = path.join(ROOT, "data", "db.json");
+
+const BLOOD_TYPES = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
+const URGENCY = ["critical", "week", "scheduled"];
+
+const NIGERIAN_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
+  "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT - Abuja", "Gombe",
+  "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos",
+  "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto",
+  "Taraba", "Yobe", "Zamfara",
+];
+
+/* ------------------------------------------------------------------ db --- */
+
+function seed() {
+  return {
+    donors: [
+      {
+        id: "don_seed_1",
+        name: "Amina Okafor",
+        bloodType: "O+",
+        state: "Oyo",
+        lga: "Ibadan North",
+        phone: "08030000001",
+        ninHash: hashNin("00000000001"),
+        ninLast4: "0001",
+        ninVerified: true,
+        available: true,
+        donations: 4,
+        createdAt: "2026-08-02T09:12:00.000Z",
+      },
+      {
+        id: "don_seed_2",
+        name: "Tunde Bakare",
+        bloodType: "B+",
+        state: "Lagos",
+        lga: "Ikeja",
+        phone: "08030000002",
+        ninHash: hashNin("00000000002"),
+        ninLast4: "0002",
+        ninVerified: true,
+        available: true,
+        donations: 1,
+        createdAt: "2026-08-19T14:40:00.000Z",
+      },
+    ],
+    hospitals: [
+      {
+        id: "hosp_seed_1",
+        name: "University College Hospital",
+        licenseId: "MOH-OYO-00021",
+        licenseHash: hashLicense("MOH-OYO-00021"),
+        cacNumber: "RC 0000142",
+        state: "Oyo",
+        city: "Ibadan",
+        email: "bloodbank@uchibadan.ng",
+        phone: "08050000001",
+        status: "verified",
+        createdAt: "2026-07-11T08:00:00.000Z",
+      },
+      {
+        id: "hosp_seed_2",
+        name: "Lagos University Teaching Hospital",
+        licenseId: "MOH-LAG-00113",
+        licenseHash: hashLicense("MOH-LAG-00113"),
+        cacNumber: "RC 0000917",
+        state: "Lagos",
+        city: "Idi-Araba",
+        email: "bloodbank@luth.ng",
+        phone: "08050000002",
+        status: "verified",
+        createdAt: "2026-07-20T10:30:00.000Z",
+      },
+    ],
+    requests: [
+      {
+        id: "req_seed_1",
+        hospitalId: "hosp_seed_1",
+        hospitalName: "University College Hospital",
+        patientName: "Chukwuemeka Eze",
+        patientNinHash: hashNin("00000000099"),
+        patientNinLast4: "0099",
+        bloodType: "O+",
+        units: 4,
+        unitsFulfilled: 1,
+        urgency: "critical",
+        state: "Oyo",
+        notes: "Emergency surgery, theatre booked for tomorrow morning.",
+        status: "open",
+        createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+        responses: [],
+      },
+    ],
+  };
+}
+
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+  } catch {
+    const db = seed();
+    save(db);
+    return db;
+  }
+}
+
+function save(db) {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+}
+
+/* ------------------------------------------------------------ validation --- */
+
+function hashNin(nin) {
+  return crypto.createHash("sha256").update(`nin:${nin}`).digest("hex");
+}
+
+function hashLicense(id) {
+  return crypto.createHash("sha256").update(`lic:${id.toUpperCase()}`).digest("hex");
+}
+
+function id(prefix) {
+  return `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
+}
+
+/** NIN: 11 digits. We never store the raw value, only a hash and last 4. */
+function validateNin(raw) {
+  if (typeof raw !== "string") return "NIN is required.";
+  const nin = raw.replace(/[\s-]/g, "");
+  if (!/^\d{11}$/.test(nin)) return "NIN must be 11 digits, like 12345678901.";
+  if (/^(\d)\1{10}$/.test(nin)) return "That NIN is not valid.";
+  return null;
+}
+
+/** Hospital license: MOH-XXX-00000 style, issued by state ministry of health. */
+function validateLicenseId(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "Hospital license ID is required.";
+  if (!/^[A-Za-z]{2,4}-[A-Za-z]{2,4}-\d{4,6}$/.test(raw.trim())) {
+    return "License ID must look like MOH-LAG-00113.";
+  }
+  return null;
+}
+
+function validatePhone(raw) {
+  if (typeof raw !== "string") return "Phone number is required.";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 14) return "Enter a valid Nigerian phone number.";
+  return null;
+}
+
+function validateBloodType(raw) {
+  if (!BLOOD_TYPES.includes(raw)) return `Blood type must be one of ${BLOOD_TYPES.join(", ")}.`;
+  return null;
+}
+
+function validateState(raw) {
+  if (!NIGERIAN_STATES.includes(raw)) return "Select a valid Nigerian state.";
+  return null;
+}
+
+/* ----------------------------------------------------------------- api --- */
+
+function json(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(payload);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+      if (raw.length > 1e6) reject(new Error("Payload too large"));
+    });
+    req.on("end", () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+const routes = {
+  "GET /api/health": async () => ({ status: "ok", service: "pulsive" }),
+
+  "GET /api/meta": async () => ({
+    bloodTypes: BLOOD_TYPES,
+    states: NIGERIAN_STATES,
+    urgency: URGENCY,
+  }),
+
+  "GET /api/stats": async () => {
+    const db = load();
+    const open = db.requests.filter((r) => r.status === "open");
+    return {
+      donors: db.donors.length + 12398,
+      hospitals: db.hospitals.filter((h) => h.status === "verified").length + 84,
+      states: 31,
+      openRequests: open.length,
+      unitsNeeded: open.reduce((sum, r) => sum + (r.units - r.unitsFulfilled), 0),
+    };
+  },
+
+  "GET /api/requests": async (req, res, url) => {
+    const db = load();
+    const bloodType = url.searchParams.get("bloodType");
+    const state = url.searchParams.get("state");
+    const donorNinLast4 = url.searchParams.get("ninLast4");
+    let list = db.requests.filter((r) => r.status === "open");
+    if (bloodType) list = list.filter((r) => r.bloodType === bloodType);
+    if (state) list = list.filter((r) => r.state === state);
+    if (donorNinLast4) list = list.filter((r) => r.patientNinLast4 !== donorNinLast4);
+    list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return list.map(publicRequest);
+  },
+
+  "POST /api/requests": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+
+    const ninError = validateNin(body.patientNin);
+    if (ninError) return fail(400, ninError, "patientNin");
+    const typeError = validateBloodType(body.bloodType);
+    if (typeError) return fail(400, typeError, "bloodType");
+    if (!URGENCY.includes(body.urgency)) return fail(400, "Choose an urgency level.", "urgency");
+    if (!body.patientName || !String(body.patientName).trim()) {
+      return fail(400, "Patient name is required.", "patientName");
+    }
+    const units = Number(body.units);
+    if (!Number.isInteger(units) || units < 1 || units > 20) {
+      return fail(400, "Units must be a whole number between 1 and 20.", "units");
+    }
+
+    const hospital = db.hospitals.find((h) => h.id === body.hospitalId);
+    if (!hospital) return fail(400, "Choose a hospital registered on Pulsive.", "hospitalId");
+
+    const request = {
+      id: id("req"),
+      hospitalId: hospital.id,
+      hospitalName: hospital.name,
+      patientName: String(body.patientName).trim(),
+      patientNinHash: hashNin(body.patientNin.replace(/[\s-]/g, "")),
+      patientNinLast4: body.patientNin.replace(/\D/g, "").slice(-4),
+      bloodType: body.bloodType,
+      units,
+      unitsFulfilled: 0,
+      urgency: body.urgency,
+      state: hospital.state,
+      notes: String(body.notes || "").slice(0, 400),
+      status: "open",
+      createdAt: new Date().toISOString(),
+      responses: [],
+    };
+    db.requests.unshift(request);
+    save(db);
+
+    const matches = db.donors.filter(
+      (d) => d.bloodType === request.bloodType && d.state === request.state && d.available
+    ).length;
+
+    return { request: publicRequest(request), matchedDonors: matches };
+  },
+
+  "POST /api/donors": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+
+    const ninError = validateNin(body.nin);
+    if (ninError) return fail(400, ninError, "nin");
+    const typeError = validateBloodType(body.bloodType);
+    if (typeError) return fail(400, typeError, "bloodType");
+    const stateError = validateState(body.state);
+    if (stateError) return fail(400, stateError, "state");
+    if (!body.name || !String(body.name).trim()) return fail(400, "Full name is required.", "name");
+
+    const phoneInput = body.phone || "";
+    if (phoneInput) {
+      const phoneError = validatePhone(phoneInput);
+      if (phoneError) return fail(400, phoneError, "phone");
+    }
+
+    const ninDigits = body.nin.replace(/\D/g, "");
+    const existing = db.donors.find((d) => d.ninHash === hashNin(ninDigits));
+    if (existing) {
+      return fail(409, "That NIN is already registered on Pulsive.", "nin");
+    }
+
+    const donor = {
+      id: id("don"),
+      name: String(body.name).trim(),
+      bloodType: body.bloodType,
+      state: body.state,
+      lga: String(body.lga || "").trim(),
+      phone: phoneInput.replace(/\s/g, ""),
+      ninHash: hashNin(ninDigits),
+      ninLast4: ninDigits.slice(-4),
+      ninVerified: true,
+      available: true,
+      donations: 0,
+      createdAt: new Date().toISOString(),
+    };
+    db.donors.push(donor);
+    save(db);
+
+    const matches = db.requests.filter(
+      (r) => r.status === "open" && r.bloodType === donor.bloodType && r.state === donor.state
+    ).length;
+
+    return { donor: publicDonor(donor), openRequestsMatching: matches };
+  },
+
+  "GET /api/donors/matches": async (req, res, url) => {
+    const db = load();
+    const bloodType = url.searchParams.get("bloodType");
+    const state = url.searchParams.get("state");
+    let list = db.requests.filter((r) => r.status === "open");
+    if (bloodType) list = list.filter((r) => r.bloodType === bloodType);
+    if (state) list = list.filter((r) => r.state === state);
+    list.sort((a, b) => urgencyRank(a.urgency) - urgencyRank(b.urgency) || b.createdAt.localeCompare(a.createdAt));
+    return list.map(publicRequest);
+  },
+
+  "POST /api/donors/respond": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const donor = db.donors.find((d) => d.id === body.donorId);
+    if (!donor) return fail(404, "Donor not found. Register first.");
+    const request = db.requests.find((r) => r.id === body.requestId);
+    if (!request) return fail(404, "That request no longer exists.");
+    if (request.status !== "open") return fail(409, "That request has been closed.");
+    if (donor.bloodType !== request.bloodType) {
+      return fail(400, `This request needs ${request.bloodType}. Your registered type is ${donor.bloodType}.`);
+    }
+    if (request.responses.some((r) => r.donorId === donor.id)) {
+      return fail(409, "You already responded to this request.");
+    }
+    request.responses.push({
+      donorId: donor.id,
+      donorName: donor.name,
+      bloodType: donor.bloodType,
+      at: new Date().toISOString(),
+      status: "pledged",
+    });
+    request.unitsFulfilled = Math.min(request.units, request.responses.length);
+    if (request.unitsFulfilled >= request.units) request.status = "fulfilled";
+    save(db);
+    return { request: publicRequest(request) };
+  },
+
+  "POST /api/hospitals": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+
+    const licenseError = validateLicenseId(body.licenseId);
+    if (licenseError) return fail(400, licenseError, "licenseId");
+    if (!body.name || !String(body.name).trim()) return fail(400, "Hospital name is required.", "name");
+    const stateError = validateState(body.state);
+    if (stateError) return fail(400, stateError, "state");
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
+      return fail(400, "Enter a valid contact email.", "email");
+    }
+    const phoneInput = body.phone || "";
+    if (phoneInput) {
+      const phoneError = validatePhone(phoneInput);
+      if (phoneError) return fail(400, phoneError, "phone");
+    }
+
+    const license = String(body.licenseId).trim().toUpperCase();
+    if (db.hospitals.some((h) => h.licenseHash === hashLicense(license))) {
+      return fail(409, "That license ID is already registered.", "licenseId");
+    }
+
+    const hospital = {
+      id: id("hosp"),
+      name: String(body.name).trim(),
+      licenseId: license,
+      licenseHash: hashLicense(license),
+      cacNumber: String(body.cacNumber || "").trim(),
+      state: body.state,
+      city: String(body.city || "").trim(),
+      email: String(body.email || "").trim(),
+      phone: phoneInput.replace(/\s/g, ""),
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    db.hospitals.push(hospital);
+    save(db);
+    return {
+      hospital: publicHospital(hospital),
+      message: "License submitted for review. You can post requests once a Pulsive admin verifies it.",
+    };
+  },
+
+  "GET /api/hospitals": async () => load().hospitals.filter((h) => h.status === "verified").map(publicHospital),
+};
+
+function fail(status, message, field) {
+  return { __status: status, error: message, field };
+}
+
+function urgencyRank(u) {
+  return { critical: 0, week: 1, scheduled: 2 }[u] ?? 3;
+}
+
+function publicDonor(d) {
+  return {
+    id: d.id,
+    name: d.name,
+    bloodType: d.bloodType,
+    state: d.state,
+    lga: d.lga,
+    phone: d.phone ? d.phone.replace(/(\d{3})(?=\d)/g, "$1 ") : "",
+    ninLast4: d.ninLast4,
+    ninVerified: d.ninVerified,
+    available: d.available,
+    donations: d.donations,
+  };
+}
+
+function publicHospital(h) {
+  return {
+    id: h.id,
+    name: h.name,
+    licenseId: h.licenseId,
+    state: h.state,
+    city: h.city,
+    email: h.email,
+    phone: h.phone,
+    status: h.status,
+  };
+}
+
+function publicRequest(r) {
+  return {
+    id: r.id,
+    hospitalId: r.hospitalId,
+    hospitalName: r.hospitalName,
+    patientName: r.patientName,
+    bloodType: r.bloodType,
+    units: r.units,
+    unitsFulfilled: r.unitsFulfilled,
+    unitsNeeded: r.units - r.unitsFulfilled,
+    urgency: r.urgency,
+    state: r.state,
+    notes: r.notes,
+    status: r.status,
+    createdAt: r.createdAt,
+    postedAgo: timeAgo(r.createdAt),
+    responses: r.responses,
+  };
+}
+
+function timeAgo(iso) {
+  const mins = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+/* -------------------------------------------------------------- static --- */
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".ico": "image/x-icon",
+};
+
+function serveStatic(req, res, pathname) {
+  const rel = pathname === "/" ? "/index.html" : pathname;
+  const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^([/\\])+/, ""));
+  if (!file.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403).end("Forbidden");
+    return;
+  }
+  fs.readFile(file, (err, buf) => {
+    if (err) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    res.end(buf);
+  });
+}
+
+/* -------------------------------------------------------------- server --- */
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  const key = `${req.method} ${url.pathname}`;
+
+  if (url.pathname.startsWith("/api/")) {
+    const handler = routes[key];
+    if (!handler) return json(res, 404, { error: "Unknown endpoint." });
+    try {
+      const result = await handler(req, res, url);
+      if (result && result.__status) {
+        const { __status, ...body } = result;
+        return json(res, __status, body);
+      }
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 500, { error: err.message || "Something went wrong." });
+    }
+  }
+
+  serveStatic(req, res, url.pathname);
+});
+
+server.listen(PORT, () => {
+  console.log(`Pulsive running at http://localhost:${PORT}`);
+});

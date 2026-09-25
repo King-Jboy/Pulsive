@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pulsive | Give blood. Save a life in Nigeria.</title>
+<meta name="description" content="Pulsive matches NIN-verified blood donors with hospitals that need their blood type, across Nigeria." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg>
+    </span>
+    Pulsive
+  </a>
+  <nav class="links" aria-label="Main">
+    <a href="/requests.html">Find blood</a>
+    <a href="/donor.html">Donate</a>
+    <a href="/hospital.html">For hospitals</a>
+  </nav>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="/requests.html">Sign in</a>
+  <a class="btn btn-primary" href="/donor.html">Register</a>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div>
+      <p class="eyebrow">NIN-VERIFIED DONOR NETWORK</p>
+      <h1>Give blood.<br />Save a life in Nigeria.</h1>
+      <p class="lede">Pulsive matches NIN-verified donors with hospitals that need your blood type, in your state, today.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="/donor.html">Become a donor</a>
+        <a class="btn btn-ghost" href="/request.html">Request blood</a>
+      </div>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <div class="blob"></div>
+      <svg class="droplet" viewBox="0 0 24 24"><path d="M12 2c0 0-8 8.5-8 13a8 8 0 0 0 16 0C20 10.5 12 2 12 2z"/></svg>
+      <div class="request-card">
+        <span class="badge">URGENT &middot; O+</span>
+        <h3>University College Hospital, Ibadan</h3>
+        <p>Needs 4 units of O+ blood for emergency surgery.</p>
+        <div class="meta"><strong>Oyo State</strong><span>Posted 12 min ago</span></div>
+        <a class="btn btn-primary btn-block" href="/donor.html">I can donate</a>
+      </div>
+      <div class="donor-chip">
+        <span class="avatar">AO</span>
+        <span>
+          <span class="name">Amina Okafor &middot; O+</span><br />
+          <span class="meta-line">NIN verified &middot; matched just now</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="wrap grid">
+      <div><div class="num" id="statDonors">12,400+</div><div class="lbl">verified donors</div></div>
+      <div><div class="num" id="statHospitals">86</div><div class="lbl">partner hospitals</div></div>
+      <div><div class="num" id="statStates">31</div><div class="lbl">states covered</div></div>
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <h2>How Pulsive works</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <h3>Verify once</h3>
+        <p>Register with your NIN. Hospitals register with their CAC license ID. Real identities, no anonymous requests.</p>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h3>Get matched</h3>
+        <p>We match by blood type, state, and urgency. Donors see real requests from real hospitals near them.</p>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <h3>Donate safely</h3>
+        <p>Meet at the partner hospital. The hospital confirms the donation on your Pulsive record.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap paths">
+    <div class="path donor">
+      <h3>I want to donate</h3>
+      <p>One NIN check, then you see open requests that match your blood type near you. Most donors respond within a day.</p>
+      <a class="btn btn-white" href="/donor.html">Register as a donor</a>
+    </div>
+    <div class="path hospital">
+      <h3>I run a hospital</h3>
+      <p>Register with your hospital license ID, post blood requests by type and urgency, and reach verified donors in your state.</p>
+      <a class="btn btn-white-ink" href="/hospital.html">Register your hospital</a>
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <h2>Open blood requests</h2>
+    <div class="toolbar">
+      <div class="field">
+        <label for="filterType">Blood type</label>
+        <select id="filterType"><option value="">All types</option></select>
+      </div>
+      <div class="field">
+        <label for="filterState">State</label>
+        <select id="filterState"><option value="">All states</option></select>
+      </div>
+    </div>
+    <div class="board" id="board" aria-live="polite">
+      <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap row">
+    <strong>Pulsive</strong>
+    <span>Lagos &middot; Abuja &middot; Kano &middot; Port Harcourt</span>
+    <span>&copy; 2026 Pulsive Health</span>
+  </div>
+</footer>
+
+<script src="/app.js"></script>
+<script>
+  Pulsive.loadMeta();
+  Pulsive.loadStats();
+  Pulsive.renderRequestBoard({ board: 'board', typeSelect: 'filterType', stateSelect: 'filterState' });
+</script>
+</body>
+</html>

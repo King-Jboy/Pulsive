@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Become a donor | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="/requests.html">Find blood</a>
+</header>
+
+<main class="form-page">
+  <form class="form-card" id="donorForm" novalidate>
+    <h1>Become a donor</h1>
+    <p class="sub">Verify with your NIN once. We match you with hospitals that need your blood type.</p>
+
+    <div class="notice" data-notice hidden></div>
+
+    <div class="field">
+      <label for="name">Full name</label>
+      <input id="name" name="name" placeholder="Amina Okafor" autocomplete="name" required />
+    </div>
+
+    <div class="field">
+      <label for="nin">National Identification Number (NIN)</label>
+      <input id="nin" name="nin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" required />
+      <div class="hint">11 digits from your NIMC slip. We verify against NIMC and never store the raw number.</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="dob">Date of birth</label>
+        <input id="dob" name="dob" type="date" />
+      </div>
+      <div class="field">
+        <label for="phone">Phone</label>
+        <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label id="btLabel">Blood type</label>
+      <div class="chips" data-blood-types role="group" aria-labelledby="btLabel"></div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="state">State</label>
+        <select id="state" name="state" data-states></select>
+      </div>
+      <div class="field">
+        <label for="lga">LGA / city</label>
+        <input id="lga" name="lga" placeholder="Ibadan North" />
+      </div>
+    </div>
+
+    <label class="checkbox">
+      <input type="checkbox" name="consent" required />
+      <span>I confirm my details are correct and I am healthy to donate. I can be contacted by partner hospitals about matching requests.</span>
+    </label>
+
+    <button class="btn btn-primary btn-block" type="submit">Create donor account</button>
+  </form>
+</main>
+
+<footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>NIN data is hashed at rest and never shared with third parties</span><span>&copy; 2026 Pulsive Health</span></div></footer>
+
+<script src="/app.js"></script>
+<script>
+  Pulsive.loadMeta();
+  Pulsive.wireForm({
+    form: document.getElementById("donorForm"),
+    endpoint: "/api/donors",
+    formatPayload: (fd) => ({
+      name: fd.get("name"),
+      nin: String(fd.get("nin") || "").replace(/\D/g, ""),
+      phone: fd.get("phone"),
+      bloodType: Pulsive.selectedBloodType(),
+      state: fd.get("state"),
+      lga: fd.get("lga"),
+    }),
+    onSuccess: (result, form) => {
+      Pulsive.store.set("pulsive.donor", result.donor);
+      const n = document.querySelector("[data-notice]");
+      n.textContent = result.donor.ninVerified
+        ? `NIN verified (ending ${result.donor.ninLast4}). ${result.openRequestsMatching} open request(s) match your type.`
+        : "Donor account created.";
+      form.querySelectorAll(".field, .checkbox, button").forEach((el) => { el.style.display = "none"; });
+      const next = document.createElement("a");
+      next.className = "btn btn-primary btn-block";
+      next.href = "/requests.html";
+      next.textContent = "See matching requests";
+      n.appendChild(document.createElement("br"));
+      n.appendChild(document.createElement("br"));
+      n.appendChild(next);
+    },
+  });
+  Pulsive.loadStats();
+</script>
+</body>
+</html>
