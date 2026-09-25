@@ -218,6 +218,68 @@ a { color: var(--crimson); }
 
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 
+/* ------------------------------------------------------------ motion --- */
+/* Every animation below is gated behind .js + prefers-reduced-motion: no-preference,
+   so no-JS and reduced-motion users get the full static page. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
+
+  /* 1. Hero entrance: one orchestrated load moment, in reading order. */
+  .js .hero .eyebrow,
+  .js .hero h1,
+  .js .hero .lede,
+  .js .hero .ctas > * {
+    opacity: 0;
+    animation: rise 0.75s var(--ease-out) forwards;
+  }
+  .js .hero .eyebrow { animation-delay: 0.05s; }
+  .js .hero h1 { animation-delay: 0.15s; }
+  .js .hero .lede { animation-delay: 0.28s; }
+  .js .hero .ctas > *:nth-child(1) { animation-delay: 0.4s; }
+  .js .hero .ctas > *:nth-child(2) { animation-delay: 0.48s; }
+
+  /* 2. Hero visual: fades and drifts in after the copy. */
+  .js .request-card { animation: cardIn 0.9s var(--ease-out) 0.45s both; }
+  .js .donor-chip { animation: cardIn 0.8s var(--ease-out) 0.75s both; }
+  .js .droplet { animation: dropIn 0.9s var(--ease-out) 0.3s both; transform-origin: 50% 0%; }
+
+  /* 3. Scroll reveal: IntersectionObserver adds .is-in (see app.js). */
+  .js .reveal {
+    opacity: 0;
+    transform: translateY(26px);
+    transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out);
+    transition-delay: var(--reveal-delay, 0s);
+  }
+  .js .reveal.is-in { opacity: 1; transform: none; }
+
+  /* 4. Feedback: cards lift, buttons press, chips confirm a choice. */
+  .req { transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out), border-color 0.35s ease; }
+  .req:hover { transform: translateY(-4px); box-shadow: var(--shadow-card); border-color: var(--sand-deep); }
+  .btn { transition: transform 0.14s var(--ease-out), background 0.2s ease, border-color 0.2s ease; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn:active { transform: translateY(1px) scale(0.99); }
+  .chip { transition: transform 0.18s var(--ease-out), background 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
+  .chip:hover { transform: translateY(-2px); }
+  .chip[aria-pressed="true"] { animation: pop 0.32s var(--ease-out); }
+  .notice:not([hidden]) { animation: rise 0.4s var(--ease-out) both; }
+  #toast:not([hidden]) { animation: toastIn 0.35s var(--ease-out) both; }
+  .nav a, .links a { transition: color 0.2s ease; }
+
+  /* 5. Live state only: an open request is a real, changing fact, so its
+     urgency badge breathes. Nothing else loops. */
+  .req .badge:not(.neutral) { animation: breathe 3.2s ease-in-out 1.2s infinite; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+@keyframes cardIn { from { opacity: 0; transform: translateY(28px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes dropIn { from { opacity: 0; transform: translateY(-24px) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(190, 18, 60, 0); }
+  50% { box-shadow: 0 0 0 5px rgba(190, 18, 60, 0.12); }
+}
+
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; padding: 40px 0 56px; }
   .hero-visual { min-height: 380px; }

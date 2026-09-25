@@ -1,5 +1,110 @@
 /* Pulsive frontend helpers - no framework, no build step. */
 const Pulsive = (() => {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ------------------------------------------------------------ motion --- */
+  const motion = (() => {
+    let observer = null;
+    const REVEAL_SELECTOR = ".step, .path, .stats .grid > div, .section h2, .toolbar .field, .req";
+
+    const stagger = (nodes) => {
+      const groups = new Map();
+      nodes.forEach((n) => {
+        const parent = n.parentElement;
+        if (!groups.has(parent)) groups.set(parent, []);
+        groups.get(parent).push(n);
+      });
+      groups.forEach((children) => {
+        children.forEach((n, i) => n.style.setProperty("--reveal-delay", `${Math.min(i, 6) * 0.09}s`));
+      });
+    };
+
+    const ensureObserver = () => {
+      if (observer || reduceMotion) return observer;
+      observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            entry.target.classList.add("is-in");
+            observer.unobserve(entry.target);
+          });
+        },
+        { threshold: 0.18, rootMargin: "0px 0px -8% 0px" }
+      );
+      return observer;
+    };
+
+    const observe = (root = document) => {
+      if (reduceMotion) return;
+      if (!("IntersectionObserver" in window)) {
+        // No observer support: show everything rather than hide it forever.
+        root.querySelectorAll(REVEAL_SELECTOR).forEach((n) => n.classList.add("is-in"));
+        return;
+      }
+      const nodes = [...root.querySelectorAll(REVEAL_SELECTOR)].filter((n) => !n.classList.contains("is-in"));
+      if (!nodes.length) return;
+      stagger(nodes);
+      const io = ensureObserver();
+      nodes.forEach((n) => io.observe(n));
+    };
+
+    const countUp = (el) => {
+      const target = Number(el.dataset.count);
+      if (!Number.isFinite(target)) return;
+      const suffix = el.dataset.suffix || "";
+      if (reduceMotion) {
+        el.textContent = target.toLocaleString("en-NG") + suffix;
+        return;
+      }
+      const duration = 1200;
+      const start = performance.now();
+      const tick = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = Math.round(target * eased).toLocaleString("en-NG") + suffix;
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+
+    let counterObserver = null;
+    const observeCounters = () => {
+      if (reduceMotion) return;
+      const counters = [...document.querySelectorAll("[data-count]")].filter(
+        (c) => !c.dataset.counted
+      );
+      if (!counters.length) return;
+      if (!counterObserver) {
+        counterObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (!entry.isIntersecting) return;
+              entry.target.dataset.counted = "1";
+              countUp(entry.target);
+              counterObserver.unobserve(entry.target);
+            });
+          },
+          { threshold: 0.5 }
+        );
+      }
+      counters.forEach((c) => counterObserver.observe(c));
+    };
+
+    const init = () => {
+      document.documentElement.classList.add("js");
+      observe();
+      observeCounters();
+    };
+
+    return { init, observe, observeCounters };
+  })();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", motion.init);
+  } else {
+    motion.init();
+  }
+
   const api = async (path, options = {}) => {
     const res = await fetch(path, {
       headers: { "Content-Type": "application/json" },
@@ -66,12 +171,20 @@ const Pulsive = (() => {
   async function loadStats() {
     try {
       const s = await api("/api/stats");
-      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-      set("statDonors", s.donors.toLocaleString("en-NG") + "+");
-      set("statHospitals", String(s.hospitals));
-      set("statStates", String(s.states));
+      const setCount = (id, value, suffix) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.dataset.count = value;
+        el.dataset.suffix = suffix;
+        el.textContent = "0" + suffix;
+      };
+      setCount("statDonors", s.donors, "+");
+      setCount("statHospitals", s.hospitals, "");
+      setCount("statStates", s.states, "");
       const open = document.getElementById("openCount");
       if (open) open.textContent = `${s.openRequests} open, ${s.unitsNeeded} units needed`;
+      motion.observe();
+      motion.observeCounters();
     } catch { /* stats are decorative, keep the fallback markup */ }
   }
 
@@ -128,7 +241,12 @@ const Pulsive = (() => {
         host.appendChild(empty);
         return;
       }
-      list.forEach((r) => host.appendChild(requestCard(r, { showRespond, donorId })));
+      list.forEach((r) => {
+        const card = requestCard(r, { showRespond, donorId });
+        card.classList.add("reveal");
+        host.appendChild(card);
+      });
+      motion.observe(host);
     } catch (err) {
       host.innerHTML = `<div class="empty"><h3>Could not load requests</h3><p>${escapeHtml(err.message)}</p></div>`;
     }
@@ -203,5 +321,5 @@ const Pulsive = (() => {
     return el ? el.textContent.trim() : "";
   };
 
-  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel };
+  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion };
 })();
