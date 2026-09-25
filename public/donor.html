@@ -38,15 +38,19 @@
       <div class="hint">11 digits from your NIMC slip. We verify against NIMC and never store the raw number.</div>
     </div>
 
-    <div class="row">
-      <div class="field">
-        <label for="dob">Date of birth</label>
-        <input id="dob" name="dob" type="date" />
+    <div class="field">
+      <label for="dobDay" id="dobLabel">Date of birth</label>
+      <div class="dob" role="group" aria-labelledby="dobLabel">
+        <select id="dobDay" name="dobDay" aria-label="Day"></select>
+        <select id="dobMonth" name="dobMonth" aria-label="Month"></select>
+        <select id="dobYear" name="dobYear" aria-label="Year"></select>
       </div>
-      <div class="field">
-        <label for="phone">Phone</label>
-        <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
-      </div>
+      <div class="hint">Donors must be between 18 and 65 years old.</div>
+    </div>
+
+    <div class="field">
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
     </div>
 
     <div class="field">
@@ -60,8 +64,11 @@
         <select id="state" name="state" data-states></select>
       </div>
       <div class="field">
-        <label for="lga">LGA / city</label>
-        <input id="lga" name="lga" placeholder="Ibadan North" />
+        <label for="lga">LGA</label>
+        <select id="lga" name="lga" disabled>
+          <option value="">Select a state first</option>
+        </select>
+        <div class="hint" id="lgaHint"></div>
       </div>
     </div>
 
@@ -79,6 +86,8 @@
 <script src="/app.js"></script>
 <script>
   Pulsive.loadMeta();
+  Pulsive.buildDob();
+  Pulsive.bindLga({ state: "state", lga: "lga", hint: "lgaHint" });
   Pulsive.wireForm({
     form: document.getElementById("donorForm"),
     endpoint: "/api/donors",
@@ -89,6 +98,7 @@
       bloodType: Pulsive.selectedBloodType(),
       state: fd.get("state"),
       lga: fd.get("lga"),
+      dob: Pulsive.dobValue(),
     }),
     onSuccess: (result, form) => {
       Pulsive.store.set("pulsive.donor", result.donor);

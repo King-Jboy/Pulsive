@@ -123,6 +123,89 @@ const Pulsive = (() => {
   const escapeHtml = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+  /** Day / month / year selects instead of the native date picker, which
+   *  renders inconsistently and gives no room for a clear label. */
+  const buildDob = (root = document) => {
+    const day = root.querySelector("#dobDay");
+    const month = root.querySelector("#dobMonth");
+    const year = root.querySelector("#dobYear");
+    if (!day || !month || !year || day.options.length) return;
+
+    day.add(new Option("DD", ""));
+    for (let d = 1; d <= 31; d++) day.add(new Option(String(d).padStart(2, "0"), String(d)));
+    month.add(new Option("MM", ""));
+    MONTHS.forEach((m, i) => month.add(new Option(m, String(i + 1).padStart(2, "0"))));
+    const thisYear = new Date().getFullYear();
+    year.add(new Option("YYYY", ""));
+    for (let y = thisYear; y >= thisYear - 70; y--) year.add(new Option(String(y), String(y)));
+
+    // A month can never have 31 days. Trim the day list as the month changes.
+    const trimDays = () => {
+      const m = Number(month.value);
+      if (!m) return;
+      const max = [4, 6, 9, 11].includes(m) ? 30 : m === 2 ? 29 : 31;
+      [...day.options].forEach((o) => {
+        if (o.value && Number(o.value) > max) day.remove(o.value);
+      });
+    };
+    month.addEventListener("change", () => {
+      trimDays();
+      if (day.value && Number(day.value) > Number(day.options[day.options.length - 1].value)) day.value = "";
+    });
+  };
+
+  const dobValue = (root = document) => {
+    const day = root.querySelector("#dobDay")?.value;
+    const month = root.querySelector("#dobMonth")?.value;
+    const year = root.querySelector("#dobYear")?.value;
+    return day && month && year ? `${year}-${month}-${day.padStart ? day.padStart(2, "0") : day}` : "";
+  };
+
+  /** LGA list follows the state selection. */
+  const bindLga = ({ state, lga, hint } = {}) => {
+    const stateSel = typeof state === "string" ? document.getElementById(state) : state;
+    const lgaSel = typeof lga === "string" ? document.getElementById(lga) : lga;
+    if (!stateSel || !lgaSel) return;
+    const hintEl = hint ? (typeof hint === "string" ? document.getElementById(hint) : hint) : null;
+
+    const reset = () => {
+      lgaSel.innerHTML = "";
+      lgaSel.add(new Option("Select a state first", ""));
+      lgaSel.disabled = true;
+      if (hintEl) hintEl.textContent = "";
+    };
+
+    const fill = async () => {
+      const chosen = stateSel.value;
+      reset();
+      if (!chosen) return;
+      lgaSel.add(new Option("Loading...", ""));
+      try {
+        const { lgas } = await api(`/api/lgas?state=${encodeURIComponent(chosen)}`);
+        lgaSel.innerHTML = "";
+        lgaSel.add(new Option(`Select an LGA in ${chosen}`, ""));
+        lgas.forEach((l) => lgaSel.add(new Option(l, l)));
+        lgaSel.disabled = lgas.length === 0;
+        if (hintEl) {
+          hintEl.textContent = lgas.length
+            ? `${chosen} has ${lgas.length} local government areas.`
+            : `No LGA list available for ${chosen}.`;
+        }
+      } catch (err) {
+        lgaSel.innerHTML = "";
+        lgaSel.add(new Option("Could not load LGAs", ""));
+        lgaSel.disabled = true;
+        if (hintEl) hintEl.textContent = err.message;
+      }
+    };
+
+    stateSel.addEventListener("change", fill);
+    if (stateSel.value) fill();
+    else reset();
+  };
+
   const store = {
     get(key) {
       try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -321,5 +404,5 @@ const Pulsive = (() => {
     return el ? el.textContent.trim() : "";
   };
 
-  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion };
+  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga };
 })();

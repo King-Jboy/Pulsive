@@ -170,6 +170,25 @@ a { color: var(--crimson); }
 .field.invalid input, .field.invalid select { border-color: var(--crimson); }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
+/* Date of birth: three selects in one control, no native date picker chrome. */
+.dob { display: grid; grid-template-columns: 1fr 1.9fr 1.3fr; gap: 8px; }
+.dob select {
+  width: 100%; padding: 14px 12px; font-size: 15px; font-family: var(--body);
+  border: 1.5px solid var(--sand); border-radius: var(--radius-input);
+  background: var(--surface); color: var(--ink); cursor: pointer;
+  appearance: none; -webkit-appearance: none; text-align: center;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted, #6e6460) 50%),
+                    linear-gradient(135deg, var(--muted, #6e6460) 50%, transparent 50%);
+  background-position: calc(100% - 16px) calc(50% + 2px), calc(100% - 11px) calc(50% + 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+.dob select:hover { border-color: var(--sand-deep); }
+.dob select:focus { border-color: var(--crimson); outline: none; }
+.dob select:invalid, .dob select option[disabled] { color: var(--placeholder); }
+select:disabled, .field select:disabled { background-color: #f3efeb; color: var(--placeholder); cursor: not-allowed; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   padding: 9px 16px; border-radius: var(--radius-pill); border: 1.5px solid var(--sand);
@@ -217,6 +236,7 @@ a { color: var(--crimson); }
 .footer .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; color: var(--ink-soft); font-size: 14px; }
 
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+.page-title { font-family: var(--display); font-size: 40px; letter-spacing: -0.01em; margin: 0 0 8px; }
 
 /* ------------------------------------------------------------ motion --- */
 /* Every animation below is gated behind .js + prefers-reduced-motion: no-preference,
@@ -280,9 +300,12 @@ a { color: var(--crimson); }
   50% { box-shadow: 0 0 0 5px rgba(190, 18, 60, 0.12); }
 }
 
+/* --------------------------------------------------------- responsive --- */
 @media (max-width: 900px) {
-  .hero { grid-template-columns: 1fr; padding: 40px 0 56px; }
-  .hero-visual { min-height: 380px; }
+  .hero { grid-template-columns: 1fr; gap: 40px; padding: 40px 0 56px; }
+  .hero h1 { font-size: clamp(34px, 8vw, 48px); }
+  .hero p.lede { font-size: 17px; max-width: 40ch; }
+  .hero-visual { min-height: 0; }
   .request-card { position: static; width: auto; }
   .donor-chip { position: static; margin-top: 16px; display: inline-flex; }
   .blob, .droplet { display: none; }
@@ -291,6 +314,70 @@ a { color: var(--crimson); }
   .section h2 { font-size: 30px; }
   .row { grid-template-columns: 1fr; }
   .nav .links { display: none; }
+  .board { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  .wrap { padding: 0 20px; }
+
+  /* Nav: sticky, and one primary action instead of two competing ones. */
+  .nav {
+    position: sticky; top: 0; z-index: 20; height: 64px;
+    background: rgba(250, 247, 244, 0.92);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .nav > .btn-ghost { display: none; }
+  .nav .mark { width: 34px; height: 34px; border-radius: 10px; }
+  .nav .brand { font-size: 20px; }
+  .nav .btn { padding: 12px 18px; }
+
+  /* Touch targets: 44px minimum on anything tappable. */
+  .btn, .chip, .mark { min-height: 44px; }
+  .chip { padding: 12px 18px; }
+  .hero .ctas { flex-direction: column; align-items: stretch; }
+  .hero .ctas .btn { width: 100%; }
+  .page-title { font-size: 30px; }
+
+  /* Forms: full-bleed cards, roomier controls, no truncation. */
+  .form-page { padding: 24px 0 64px; }
+  .form-card { padding: 28px 20px; border-radius: 20px; }
+  .form-card h1 { font-size: 26px; }
+  .field input, .field select, .field textarea { padding: 15px 14px; min-height: 48px; }
+  .dob { grid-template-columns: 1fr 1.5fr 1.1fr; }
+  .dob select { padding: 15px 26px 15px 10px; text-align: left; }
+  .toolbar { flex-direction: column; align-items: stretch; }
+  .toolbar .field { min-width: 0; }
+
+  /* Sections: tighter rhythm, readable on a phone. */
+  .section { padding: 44px 0; }
+  .section h2 { font-size: 26px; margin-bottom: 28px; }
+  .step, .path { padding: 24px 20px; border-radius: 20px; }
+  .path h3 { font-size: 24px; }
+  .stats .num { font-size: 32px; }
+  .stats .lbl { font-size: 13px; }
+  .stats .grid { gap: 12px; }
+  .footer .row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .req .foot { flex-direction: column; align-items: stretch; gap: 12px; }
+  .req .foot .btn { width: 100%; }
+}
+
+@media (max-width: 420px) {
+  .wrap { padding: 0 16px; }
+  .hero h1 { font-size: 32px; }
+  .hero .ctas { gap: 12px; }
+  .form-card { padding: 24px 16px; }
+  .chips { gap: 6px; }
+  .chip { padding: 10px 14px; font-size: 13px; }
+  .stats .grid { grid-template-columns: 1fr; gap: 20px; }
+  .dob { grid-template-columns: 1fr; }
+  .board { gap: 16px; }
+  #toast { left: 16px; right: 16px; transform: none; max-width: none; }
+}
+
+@media (hover: none) {
+  /* No hover on touch: lift only on the states that still exist. */
+  .req:hover { transform: none; box-shadow: none; }
+  .btn:hover, .chip:hover { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

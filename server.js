@@ -12,17 +12,29 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DATA_FILE = path.join(ROOT, "data", "db.json");
+const LGA_FILE = path.join(ROOT, "data", "lgas.json");
 
 const BLOOD_TYPES = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
 const URGENCY = ["critical", "week", "scheduled"];
 
-const NIGERIAN_STATES = [
+const FALLBACK_STATES = [
   "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
   "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT - Abuja", "Gombe",
   "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos",
   "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto",
   "Taraba", "Yobe", "Zamfara",
 ];
+
+/** Local government areas keyed by state. 767 LGAs across 36 states + FCT. */
+const LGAS = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(LGA_FILE, "utf8"));
+  } catch {
+    return Object.fromEntries(FALLBACK_STATES.map((s) => [s, []]));
+  }
+})();
+
+const NIGERIAN_STATES = LGAS[Object.keys(LGAS)[0]] ? Object.keys(LGAS) : FALLBACK_STATES;
 
 /* ------------------------------------------------------------------ db --- */
 
@@ -172,6 +184,31 @@ function validateState(raw) {
   return null;
 }
 
+/** LGA must belong to the state the donor picked. */
+function validateLga(raw, state) {
+  const list = LGAS[state];
+  if (!Array.isArray(list) || !list.length) return null; // no dataset: don't block
+  if (!list.includes(raw)) return `Select an LGA in ${state}.`;
+  return null;
+}
+
+/** Date of birth as YYYY-MM-DD. Nigerian blood donation eligibility is 18-65. */
+function validateDob(raw) {
+  if (raw === undefined || raw === null || raw === "") return null; // optional
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return "Enter your date of birth.";
+  const dob = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(dob.getTime())) return "Enter a real date of birth.";
+  const now = new Date();
+  if (dob > now) return "Date of birth cannot be in the future.";
+
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const m = now.getUTCMonth() - dob.getUTCMonth();
+  if (m < 0 || (m === 0 && now.getUTCDate() < dob.getUTCDate())) age -= 1;
+  if (age < 18) return "You must be 18 or older to donate blood.";
+  if (age > 65) return "Pulsive registers donors up to age 65.";
+  return null;
+}
+
 /* ----------------------------------------------------------------- api --- */
 
 function json(res, status, body) {
@@ -210,6 +247,15 @@ const routes = {
     states: NIGERIAN_STATES,
     urgency: URGENCY,
   }),
+
+  "GET /api/lgas": async (req, res, url) => {
+    const state = url.searchParams.get("state");
+    if (state && !NIGERIAN_STATES.includes(state)) {
+      return fail(400, "Unknown state.", "state");
+    }
+    if (state) return { state, lgas: LGAS[state] || [] };
+    return { states: NIGERIAN_STATES, total: NIGERIAN_STATES.reduce((s, k) => s + (LGAS[k] || []).length, 0) };
+  },
 
   "GET /api/stats": async () => {
     const db = load();
@@ -293,6 +339,10 @@ const routes = {
     if (typeError) return fail(400, typeError, "bloodType");
     const stateError = validateState(body.state);
     if (stateError) return fail(400, stateError, "state");
+    const lgaError = validateLga(String(body.lga || "").trim(), body.state);
+    if (lgaError) return fail(400, lgaError, "lga");
+    const dobError = validateDob(body.dob);
+    if (dobError) return fail(400, dobError, "dobDay");
     if (!body.name || !String(body.name).trim()) return fail(400, "Full name is required.", "name");
 
     const phoneInput = body.phone || "";
@@ -313,6 +363,8 @@ const routes = {
       bloodType: body.bloodType,
       state: body.state,
       lga: String(body.lga || "").trim(),
+      dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(body.dob || "") ? body.dob : null,
+      age: body.dob ? ageFrom(body.dob) : null,
       phone: phoneInput.replace(/\s/g, ""),
       ninHash: hashNin(ninDigits),
       ninLast4: ninDigits.slice(-4),
@@ -424,6 +476,15 @@ function urgencyRank(u) {
   return { critical: 0, week: 1, scheduled: 2 }[u] ?? 3;
 }
 
+function ageFrom(dob) {
+  const d = new Date(`${dob}T00:00:00Z`);
+  const now = new Date();
+  let age = now.getUTCFullYear() - d.getUTCFullYear();
+  const m = now.getUTCMonth() - d.getUTCMonth();
+  if (m < 0 || (m === 0 && now.getUTCDate() < d.getUTCDate())) age -= 1;
+  return age;
+}
+
 function publicDonor(d) {
   return {
     id: d.id,
@@ -431,6 +492,8 @@ function publicDonor(d) {
     bloodType: d.bloodType,
     state: d.state,
     lga: d.lga,
+    dateOfBirth: d.dateOfBirth || null,
+    age: d.age ?? null,
     phone: d.phone ? d.phone.replace(/(\d{3})(?=\d)/g, "$1 ") : "",
     ninLast4: d.ninLast4,
     ninVerified: d.ninVerified,
