@@ -414,3 +414,16 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+/* Demo mode: make it impossible to mistake a sample lookup for a real check. */
+.demo-banner {
+  border: 1.5px solid #e0a33c;
+  background: #fdf3e3;
+  color: #7a4c0d;
+  border-radius: var(--radius-input);
+  padding: 14px 16px;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+.demo-banner[hidden] { display: none; }
+.demo-banner strong { font-family: var(--display); }

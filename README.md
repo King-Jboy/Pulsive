@@ -48,6 +48,52 @@ deterministic mock when no API key is set**, so the whole flow runs offline.
 | `PULSIVE_TICKET_SECRET` | dev value | HMAC secret for verification tickets |
 | `PULSIVE_RATE_LIMIT` | `5` | Identity checks per ID per hour |
 
+### Running in demo mode
+
+With no key set, `PULSIVE_IDENTITY_PROVIDER` defaults to `mock`. The mock knows four
+sample NINs and nothing else, so **any real NIN comes back "No identity record found"**.
+That is the expected result, not a broken lookup. While demo mode is on, every form shows
+a banner saying so, the check panel says "Sample lookup passed" rather than "Identity
+confirmed", and the stored verification record carries `demo: true`.
+
+Sample NINs that work offline:
+
+| NIN | Resolves to |
+|---|---|
+| `12345678901` | Amina Chioma Okafor, 1994-06-12, Oyo |
+| `70123456789` | Jane Doe, 1988-03-04, Lagos (Dojah's own sandbox NIN) |
+| `98765432109` | Chukwuemeka Eze, 1979-11-30 |
+| `11122233344` | Bola Ayodele Adeyemi, 1996-02-20, Lagos |
+| vNIN `VNIN1234567890AB` | the first record, via the virtual-NIN path |
+
+### Going live
+
+1. Pick an identity provider and sign up. All four need a Nigerian business; the
+   onboarding is the slow part, not the code.
+2. Create the app in their dashboard and copy the key.
+3. Start the server with the key set:
+
+```bash
+# Windows PowerShell
+$env:PULSIVE_IDENTITY_PROVIDER = "checkmyninbvn"
+$env:CHECKMYNINBVN_KEY = "your-key"
+node server.js
+
+# macOS / Linux
+PULSIVE_IDENTITY_PROVIDER=checkmyninbvn CHECKMYNINBVN_KEY=your-key node server.js
+```
+
+4. Confirm it took: `curl localhost:3000/api/verify/config` should report
+   `"live": true` and the banner disappears from the forms.
+
+The same pattern applies to `PULSIVE_CAC_PROVIDER` and `PULSIVE_GEO_PROVIDER`.
+See the env var table above for the exact names.
+
+Before you go live with real people's data, two things matter: the NIN and the CAC
+result are personal data under the NDPA, so serve the app over HTTPS, keep the
+provider keys in environment variables rather than in the repo, and prefer the **vNIN**
+path over collecting raw 11-digit numbers.
+
 ### NIN and vNIN
 
 NIMC's own Verification Service is a SOAP web service reached over an approved VPN, so it

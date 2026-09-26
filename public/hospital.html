@@ -26,6 +26,7 @@
     <p class="sub">For licensed hospitals, clinics, and blood banks. We verify every license ID before requests go live.</p>
 
     <div class="notice" data-notice hidden></div>
+  <div class="demo-banner" data-demo-banner hidden></div>
 
     <div class="field">
       <label for="name">Hospital name</label>
@@ -80,6 +81,7 @@
 <script src="/app.js?v=muhmdgr8"></script>
 <script>
   Pulsive.loadMeta();
+  Pulsive.loadVerifyConfig();
   Pulsive.bindHospitalCheck();
   Pulsive.wireForm({
     form: document.getElementById("hospitalForm"),

@@ -277,7 +277,16 @@ const routes = {
 
   /* ------------------------------------------------- verification api --- */
 
-  "GET /api/verify/config": async () => verify.config(),
+  "GET /api/verify/config": async () => {
+    const cfg = verify.config();
+    return {
+      ...cfg,
+      demo: !cfg.identity.live || !cfg.cac.live || !cfg.geo.live,
+      message: cfg.identity.live
+        ? `Identity checks are live via ${cfg.identity.provider}.`
+        : "Demo mode: no provider key is set, so identity checks run against sample records instead of the NIMC register.",
+    };
+  },
 
   /** Check a NIN / vNIN and cross-check the name, date of birth and phone the
    *  user typed. Returns a signed ticket the registration call must present. */
@@ -553,6 +562,8 @@ const routes = {
         verifiedAt: new Date().toISOString(),
         verdict: ticket.verdict,
         nameScore: ticket.nameScore,
+        // A sample lookup is not a NIMC check. Never let the two be confused.
+        demo: (ticket.provider || verify.CONFIG.identityProvider) === "mock",
       },
       location: body.location
         ? { state: body.location.state, city: body.location.city, lga: body.location.lga, at: body.location.at, distanceKm: body.location.distanceKm ?? null, warning: body.location.warning ?? null }

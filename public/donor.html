@@ -26,6 +26,7 @@
     <p class="sub">Verify with your NIN once. We match you with hospitals that need your blood type.</p>
 
     <div class="notice" data-notice hidden></div>
+  <div class="demo-banner" data-demo-banner hidden></div>
 
     <div class="field">
       <label for="name">Full name</label>
@@ -111,6 +112,7 @@
 <script src="/app.js?v=muhmdgr8"></script>
 <script>
   Pulsive.loadMeta();
+  Pulsive.loadVerifyConfig();
   Pulsive.buildDob();
   Pulsive.bindLga({ state: "state", lga: "lga", hint: "lgaHint" });
 

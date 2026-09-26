@@ -245,6 +245,27 @@ const Pulsive = (() => {
       );
     });
 
+  let verifyConfig = null;
+  /** Surface demo mode so a sample lookup is never mistaken for a real check. */
+  const loadVerifyConfig = async () => {
+    try {
+      verifyConfig = await api("/api/verify/config");
+      if (verifyConfig.demo) {
+        const el = document.querySelector("[data-demo-banner]");
+        if (el) {
+          el.hidden = false;
+          el.className = "demo-banner";
+          el.innerHTML = `<strong>Demo mode.</strong> No verification provider key is set, so
+            identity checks run against sample records, not the real NIMC register.
+            Any NIN you enter here will be reported as not found.`;
+        }
+      }
+      return verifyConfig;
+    } catch {
+      return null;
+    }
+  };
+
   const verifyIdentity = (payload) =>
     api("/api/verify/nin", { method: "POST", body: JSON.stringify({ consent: true, ...payload }) });
 
@@ -315,10 +336,13 @@ const Pulsive = (() => {
         const result = await verifyIdentity(payload);
         panel.hidden = false;
         panel.className = "verify-panel ok";
+        const isDemo = result.provider === "mock";
         panel.innerHTML = `
-          <p class="verify-title">Identity confirmed</p>
+          <p class="verify-title">${isDemo ? "Sample lookup passed" : "Identity confirmed"}</p>
           <ul class="checks">${renderChecks(result.checks)}</ul>
-          <p class="verify-note">Checked via ${Pulsive.escapeHtml(result.provider)} (ref ${Pulsive.escapeHtml(String(result.reference).slice(0, 18))}). We never store the NIN.</p>`;
+          <p class="verify-note">${isDemo
+            ? "This matched a sample record, not the NIMC register. Add a provider key to check real NINs."
+            : `Checked live via ${Pulsive.escapeHtml(result.provider)} (ref ${Pulsive.escapeHtml(String(result.reference).slice(0, 18))}). We never store the NIN.`}</p>`;
         ticketStore.set("identity", result.ticket);
         setLocked(false);
         if (onVerified) onVerified(result, identifier);
@@ -405,8 +429,9 @@ const Pulsive = (() => {
         ticket = result.ticket;
         panel.hidden = false;
         panel.className = result.ticket ? "verify-panel ok" : "verify-panel warn";
+        const cacDemo = result.provider === "mock";
         panel.innerHTML = `
-          <p class="verify-title">${result.ticket ? "Company confirmed" : "Needs a manual review"}</p>
+          <p class="verify-title">${result.ticket ? (cacDemo ? "Sample lookup passed" : "Company confirmed") : "Needs a manual review"}</p>
           <ul class="checks">${renderChecks(result.checks)}</ul>
           <p class="verify-note">${Pulsive.escapeHtml(result.company?.companyName || "")} &middot; status ${Pulsive.escapeHtml(result.company?.status || "unknown")}</p>`;
         if (result.ticket) {
@@ -624,5 +649,5 @@ const Pulsive = (() => {
     return el ? el.textContent.trim() : "";
   };
 
-  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga, ticketStore, renderChecks, currentPosition, verifyIdentity, verifyHospitalRecord, verifyLocation, bindIdentityCheck, bindLocationCheck, bindHospitalCheck };
+  return { api, escapeHtml, store, loadMeta, loadVerifyConfig, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga, ticketStore, renderChecks, currentPosition, verifyIdentity, verifyHospitalRecord, verifyLocation, bindIdentityCheck, bindLocationCheck, bindHospitalCheck };
 })();

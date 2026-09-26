@@ -26,6 +26,7 @@
     <p class="sub">For patients and families. Register with the patient&rsquo;s NIN and we alert matching donors near the hospital.</p>
 
     <div class="notice" data-notice hidden></div>
+  <div class="demo-banner" data-demo-banner hidden></div>
 
     <div class="field">
       <label for="hospitalId">Hospital (must be on Pulsive)</label>
@@ -89,6 +90,7 @@
 
 <script src="/app.js?v=muhmdgr8"></script>
 <script>
+  Pulsive.loadVerifyConfig();
   let locationResult = null;  // "location" would shadow window.location
 
   Pulsive.loadMeta().then(async () => {
