@@ -10,6 +10,7 @@ const crypto = require("node:crypto");
 const verify = require("./lib/verify");
 const notify = require("./lib/notify");
 const consent = require("./lib/consent");
+const escalate = require("./lib/escalate");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -492,6 +493,22 @@ const routes = {
 
   "GET /api/consent/purposes": async () => consent.PURPOSES,
 
+  "GET /api/alerts": async (req, res, url) => {
+    const db = load();
+    const state = url.searchParams.get("state");
+    let list = db.alerts || [];
+    if (state) list = list.filter((a) => a.state === state);
+    return { stats: escalate.stats(db), ladder: escalate.LADDER, alerts: list.slice(-100).reverse() };
+  },
+
+  /** Climb the ladder once, on demand. The sweeper calls the same code. */
+  "POST /api/alerts/escalate": async () => {
+    const db = load();
+    const worked = await runEscalations(db);
+    save(db);
+    return { escalated: worked.length, details: worked };
+  },
+
   "GET /api/verify/config": async () => {
     const cfg = verify.config();
     return {
@@ -714,11 +731,20 @@ const routes = {
     const matched = db.donors.filter(
       (d) => d.available && d.bloodType === request.bloodType && d.state === request.state
     );
+    // Contact consent decides who may be reached at all; the ladder decides how
+    // hard we try afterwards.
+    const contactable = matched.filter((d) => d.phone && d.available);
     const fanOut = await notify.fanOutDonors({
       db,
       kind: "donorAlert",
       data: { request, hospital, shortcode: SHORTCODE },
-      donors: matched,
+      donors: contactable,
+    });
+    const openedAlerts = escalate.openAlerts({ db, request, donors: contactable });
+    // Rung 0 is the message we have just sent, so the ladder starts above it
+    // instead of sending the same SMS again.
+    openedAlerts.forEach((a) => {
+      escalate.recordStep(a, { channel: "sms", provider: "fan-out" });
     });
     await notify.send({
       db, to: hospital.phone, kind: "hospitalNewRequest", data: { request },
@@ -870,6 +896,7 @@ const routes = {
       at: new Date().toISOString(),
       status: "pledged",
     });
+    escalate.markResponded(db, request.id, donor.id);
     request.unitsFulfilled = Math.min(request.units, request.responses.length);
     request.unitsNeeded = request.units - request.unitsFulfilled;
     if (request.unitsFulfilled >= request.units) request.status = "fulfilled";
@@ -1176,6 +1203,60 @@ const server = http.createServer(async (req, res) => {
 
   serveStatic(req, res, url.pathname);
 });
+
+/**
+ * Walk the ladder for every alert whose next rung is due. Safe to call
+ * repeatedly: a rung is only climbed once, and never for a donor who has
+ * already pledged.
+ */
+async function runEscalations(db, now = Date.now()) {
+  const worked = [];
+  for (const { alert, step } of escalate.dueAlerts(db, now)) {
+    const request = (db.requests || []).find((r) => r.id === alert.requestId);
+    if (!request || request.status !== "open") {
+      alert.closedAt = new Date(now).toISOString();
+      continue;
+    }
+    const result = await notify.send({
+      db,
+      to: alert.to,
+      kind: "donorAlert",
+      data: {
+        request,
+        hospital: { name: alert.hospital },
+        shortcode: SHORTCODE,
+        viaVoice: step.channel === "voice",
+      },
+      donorId: alert.donorId,
+      requestId: alert.requestId,
+      channel: step.channel,
+    });
+    escalate.recordStep(alert, {
+      channel: step.channel,
+      provider: result.ok ? "sent" : "failed",
+      error: result.error,
+    });
+    worked.push({
+      alertId: alert.id,
+      channel: step.channel,
+      ok: result.ok,
+      error: result.error || null,
+    });
+  }
+  return worked;
+}
+
+const SWEEP_MS = Number(process.env.PULSIVE_SWEEP_MS || 30000);
+const sweeper = setInterval(() => {
+  try {
+    const db = load();
+    if (!db.alerts || !db.alerts.length) return;
+    runEscalations(db).then((worked) => {
+      if (worked.length) save(db);
+    }).catch(() => { /* a failed sweep must never take the process down */ });
+  } catch { /* ignore */ }
+}, SWEEP_MS);
+if (sweeper.unref) sweeper.unref();
 
 server.listen(PORT, () => {
   console.log(`Pulsive running at http://localhost:${PORT}`);

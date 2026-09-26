@@ -417,6 +417,54 @@ async function run() {
       check("consent rows for that subject are gone", !afterErase.consent.some((c) => c.subjectId));
     }
 
+    console.log("\nescalation ladder");
+    {
+      const esc = require("../lib/escalate");
+      check("the ladder is capped", esc.LADDER.length <= 4, `${esc.LADDER.length} rungs`);
+      check("the ladder starts with SMS", esc.LADDER[0].channel === "sms");
+      check("the ladder includes a voice rung", esc.LADDER.some((l) => l.channel === "voice"), "no voice escalation");
+      check("only urgent work escalates", esc.ESCALATED_URGENCIES.includes("critical") && !esc.ESCALATED_URGENCIES.includes("week"));
+
+      const mkAlert = (over = {}) => ({
+        id: "alr_t", requestId: "req_t", donorId: "don_t", to: "+2348030000001",
+        bloodType: "O+", urgency: "critical", contactedAt: new Date().toISOString(),
+        respondedAt: null, closedAt: null, steps: [], ...over,
+      });
+
+      // A fresh alert that has already been sent SMS should not send it again.
+      const sentSms = mkAlert({ steps: [{ channel: "sms" }] });
+      check("does not resend the first SMS immediately", esc.nextStep(sentSms, Date.now()) === null);
+
+      // Once time passes, it climbs to the next rung.
+      const later = Date.now() + 16 * 60 * 1000;
+      const next = esc.nextStep(sentSms, later);
+      check("climbs to the next rung after the wait", next && next.channel === "voice", next ? next.channel : "none");
+
+      // Never chases someone who already pledged.
+      const responded = mkAlert({ steps: [{ channel: "sms" }], respondedAt: new Date().toISOString() });
+      check("never chases a donor who responded", esc.nextStep(responded, later) === null);
+
+      // Never escalates routine work.
+      const routine = mkAlert({ urgency: "week", steps: [{ channel: "sms" }] });
+      check("never escalates a non-urgent request", esc.nextStep(routine, later) === null);
+
+      // The ladder stops at the top rather than looping.
+      const exhausted = mkAlert({ steps: esc.LADDER.map((l) => ({ channel: l.channel })) });
+      check("stops at the top of the ladder", esc.nextStep(exhausted, later) === null);
+
+      // A closed request does not keep paging people.
+      const dbNow = readDb();
+      const closedReq = (dbNow.requests || []).find((r) => r.status === "fulfilled");
+      if (closedReq) {
+        const stillOpen = mkAlert({ requestId: closedReq.id, steps: [{ channel: "sms" }] });
+        dbNow.alerts = [stillOpen];
+        require("node:fs").writeFileSync(DATA_FILE, JSON.stringify(dbNow, null, 2));
+        const res = await post("/api/alerts/escalate");
+        check("closes an alert whose request is no longer open", stillOpen.closedAt !== null, "still open");
+        check("and does not send anything for it", res.body.escalated === 0, JSON.stringify(res.body));
+      }
+    }
+
     console.log("\ndata minimisation and delivery receipts");
     {
       // A donor created here, so this block does not depend on what earlier

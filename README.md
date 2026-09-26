@@ -181,6 +181,27 @@ hashed identifier, never the raw NIN. Read it with `GET /api/verify/audit`.
 | GET | `/api/notifications` | What was sent, and whether it arrived |
 | GET | `/api/consent/purposes` | The separate purposes consent is asked for |
 
+### Alert escalation
+
+An emergency alert that silently fails is worse than one that was never sent,
+because everyone believes it arrived. A critical request therefore does not
+rely on one channel:
+
+| Rung | Channel | Waits |
+|---|---|---|
+| 0 | SMS (DND route) | sent immediately |
+| 1 | Automated voice call | 15 minutes with no response |
+| 2 | SMS again | 45 minutes with no response |
+
+The ladder is capped, only runs for `critical` requests, stops the moment a
+donor pledges, and closes if the request is fulfilled or withdrawn. A sweeper
+climbs it every 30 seconds (`PULSIVE_SWEEP_MS`). In `log` mode nothing leaves
+the machine, so the whole ladder is testable with no provider account.
+
+The voice rung is the reason the SMS research mattered: MTN blocks the generic
+route between 8pm and 8am, and only the DND route is exempt, so an overnight
+emergency cannot rely on the first send.
+
 ### Consent and rights
 
 A `consent: true` boolean is not consent evidence. Every purpose is recorded as its
