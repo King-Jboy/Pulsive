@@ -7,7 +7,20 @@ register with their license ID, and verified donors get matched by blood type an
 
 ```bash
 node server.js          # http://localhost:3000
+npm run preflight       # what is still missing before a public launch
 ```
+
+## Going live in three steps
+
+1. `cp .env.example .env` and fill in the keys. `.env` is gitignored.
+2. `npm run preflight` until it stops reporting misses.
+3. `node server.js`
+
+There is no code change between mock and live. A provider key selects the real
+integration; without one the app refuses to verify rather than inventing a
+result. `preflight` also checks the things that are not code: the privacy notice
+placeholders, the secrets, and whether alerts are pointed at a transport that
+would actually reach a phone.
 
 No dependencies, no build step. Node 18+.
 
