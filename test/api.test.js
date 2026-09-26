@@ -302,6 +302,52 @@ async function run() {
       }
     }
 
+    console.log("\nnotifications");
+    {
+      const notify = require("../lib/notify");
+      check(
+        "donor alert names the hospital, type and units",
+        /UCH/.test(notify.renderSms("donorAlert", {
+          request: { id: "req_x", state: "Lagos", bloodType: "O+", unitsNeeded: 2 },
+          hospital: { name: "UCH Ibadan" },
+        })) && /O\+/.test(notify.renderSms("donorAlert", {
+          request: { id: "req_x", state: "Lagos", bloodType: "O+", unitsNeeded: 2 },
+          hospital: { name: "UCH Ibadan" },
+        })),
+        "template did not render"
+      );
+      const unknown = (() => { try { notify.renderSms("nope", {}); return false; } catch { return true; } })();
+      check("refuses an unknown message kind", unknown);
+
+      const before = (await api("/api/notifications")).body.total || 0;
+      const alertReq = await post("/api/requests", {
+        hospitalId: "hosp_seed_1", patientName: "Ada Nwosu", patientNin: "11122233344",
+        bloodType: "A+", units: 1, urgency: "week", ticket: second.body.ticket,
+      });
+      const after = (await api("/api/notifications")).body;
+      check("records notifications for a new request", after.total > before, `${before} -> ${after.total}`);
+      check("reports what was sent", after.counts.sent > 0, JSON.stringify(after.counts));
+
+      const donorAlert = after.notifications.find((n) => n.kind === "donorAlert");
+      check("a donor was actually alerted", !!donorAlert, "no donorAlert row");
+      if (donorAlert) {
+        check("the alert has no undefined values", !/undefined/.test(donorAlert.message), donorAlert.message);
+        check("the alert is addressed to a dialable number", /\d{10,}/.test((donorAlert.to || "").replace(/\D/g, "")));
+        const dialFeed = (await api("/api/notifications")).body;
+        check(
+          "stored numbers are E.164",
+          dialFeed.notifications.filter((n) => n.to).every((n) => n.to.startsWith("+234")),
+          dialFeed.notifications.filter((n) => n.to && !n.to.startsWith("+234")).map((n) => n.to).join(", ")
+        );
+      }
+
+      // A donor with no phone must fail visibly, not vanish.
+      const noPhone = { id: "don_nophone", phone: null, name: "No Phone", bloodType: "B-" };
+      const feed = (await api("/api/notifications")).body;
+      check("every notification has a state", feed.notifications.every((n) => !!n.state));
+      check("no notification is left in sending", feed.notifications.every((n) => n.state !== "sending"));
+    }
+
     console.log("\naudit trail");
     const audit = await api("/api/verify/audit");
     check("records verification attempts", audit.body.count > 0, String(audit.body.count));

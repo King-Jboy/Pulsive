@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const verify = require("./lib/verify");
+const notify = require("./lib/notify");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -17,6 +18,7 @@ const LGA_FILE = path.join(ROOT, "data", "lgas.json");
 
 const BLOOD_TYPES = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
 const URGENCY = ["critical", "week", "scheduled"];
+const SHORTCODE = process.env.PULSIVE_SHORTCODE || "PULSIVE";
 
 const FALLBACK_STATES = [
   "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
@@ -49,7 +51,7 @@ function seed() {
         bloodType: "O+",
         state: "Oyo",
         lga: "Ibadan North",
-        phone: "08030000001",
+        phone: "+2348030000001",
         ninHash: hashNin("00000000001"),
         ninLast4: "0001",
         ninVerified: true,
@@ -64,7 +66,7 @@ function seed() {
         bloodType: "B+",
         state: "Lagos",
         lga: "Ikeja",
-        phone: "08030000002",
+        phone: "+2348030000002",
         ninHash: hashNin("00000000002"),
         ninLast4: "0002",
         ninVerified: true,
@@ -86,7 +88,7 @@ function seed() {
         lat: 7.3775,
         lon: 3.947,
         email: "bloodbank@uchibadan.ng",
-        phone: "08050000001",
+        phone: "+2348050000001",
         status: "verified",
         verification: { provider: "seed", reference: "CAC-0000142", verifiedAt: "2026-07-11T08:00:00.000Z", verdict: "verified" },
         createdAt: "2026-07-11T08:00:00.000Z",
@@ -102,7 +104,7 @@ function seed() {
         lat: 6.5019,
         lon: 3.3545,
         email: "bloodbank@luth.ng",
-        phone: "08050000002",
+        phone: "+2348050000002",
         status: "verified",
         verification: { provider: "seed", reference: "CAC-0000917", verifiedAt: "2026-07-20T10:30:00.000Z", verdict: "verified" },
         createdAt: "2026-07-20T10:30:00.000Z",
@@ -119,6 +121,7 @@ function seed() {
         bloodType: "O+",
         units: 4,
         unitsFulfilled: 1,
+        unitsNeeded: 3,
         urgency: "critical",
         state: "Oyo",
         notes: "Emergency surgery, theatre booked for tomorrow morning.",
@@ -276,6 +279,15 @@ const routes = {
   },
 
   /* ------------------------------------------------- verification api --- */
+
+  "GET /api/notifications": async (req, res, url) => {
+    const db = load();
+    const state = url.searchParams.get("state");
+    let list = db.notifications || [];
+    if (state) list = list.filter((n) => n.state === state);
+    const counts = list.reduce((acc, n) => ({ ...acc, [n.state]: (acc[n.state] || 0) + 1 }), {});
+    return { transport: notify.config(), counts, total: list.length, notifications: list.slice(0, 100) };
+  },
 
   "GET /api/verify/config": async () => {
     const cfg = verify.config();
@@ -486,6 +498,7 @@ const routes = {
       bloodType: body.bloodType,
       units,
       unitsFulfilled: 0,
+      unitsNeeded: units,
       urgency: body.urgency,
       state: hospital.state,
       notes: String(body.notes || "").slice(0, 400),
@@ -495,13 +508,30 @@ const routes = {
     };
     db.requests.unshift(request);
     audit(db, { kind: "request_posted", identifierHash: patientHash, reference: request.patientVerification.reference, outcome: requesterLocation && !requesterLocation.verified ? "posted_far_from_hospital" : "posted" });
+
+    // Alert the matching donors. This is the whole point of the platform, so it
+    // happens before the response is sent, and a failure is reported rather
+    // than swallowed.
+    const matched = db.donors.filter(
+      (d) => d.available && d.bloodType === request.bloodType && d.state === request.state
+    );
+    const fanOut = await notify.fanOutDonors({
+      db,
+      kind: "donorAlert",
+      data: { request, hospital, shortcode: SHORTCODE },
+      donors: matched,
+    });
+    await notify.send({
+      db, to: hospital.phone, kind: "hospitalNewRequest", data: { request },
+      hospitalId: hospital.id, requestId: request.id,
+    });
     save(db);
 
-    const matches = db.donors.filter(
-      (d) => d.bloodType === request.bloodType && d.state === request.state && d.available
-    ).length;
-
-    return { request: publicRequest(request), matchedDonors: matches };
+    return {
+      request: publicRequest(request),
+      matchedDonors: matched.length,
+      alerts: { attempted: fanOut.attempted, sent: fanOut.sent, failed: fanOut.failed },
+    };
   },
 
   "POST /api/donors": async (req) => {
@@ -575,6 +605,7 @@ const routes = {
     };
     db.donors.push(donor);
     audit(db, { kind: "donor_registered", identifierHash: donor.ninHash, reference: ticket.reference, outcome: "registered" });
+    await notify.send({ db, to: donor.phone, kind: "donorRegistered", data: donor, donorId: donor.id });
     save(db);
 
     const matches = db.requests.filter(
@@ -617,7 +648,19 @@ const routes = {
       status: "pledged",
     });
     request.unitsFulfilled = Math.min(request.units, request.responses.length);
+    request.unitsNeeded = request.units - request.unitsFulfilled;
     if (request.unitsFulfilled >= request.units) request.status = "fulfilled";
+    const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
+    if (hospital) {
+      await notify.send({
+        db,
+        to: hospital.phone,
+        kind: "hospitalPledge",
+        data: { donor, request },
+        hospitalId: hospital.id,
+        requestId: request.id,
+      });
+    }
     save(db);
     return { request: publicRequest(request) };
   },
@@ -679,6 +722,7 @@ const routes = {
     };
     db.hospitals.push(hospital);
     audit(db, { kind: "hospital_registered", identifierHash: hospital.licenseHash, reference: ticket.reference, outcome: hospital.status });
+    await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: hospital, hospitalId: hospital.id });
     save(db);
     return {
       hospital: publicHospital(hospital),
