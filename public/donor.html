@@ -6,7 +6,7 @@
 <title>Become a donor | Pulsive</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 <script>document.documentElement.classList.add("js")</script>
-<link rel="stylesheet" href="/styles.css" />
+<link rel="stylesheet" href="/styles.css?v=muhmdgr8" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -32,81 +32,142 @@
       <input id="name" name="name" placeholder="Amina Okafor" autocomplete="name" required />
     </div>
 
-    <div class="field">
-      <label for="nin">National Identification Number (NIN)</label>
-      <input id="nin" name="nin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" required />
-      <div class="hint">11 digits from your NIMC slip. We verify against NIMC and never store the raw number.</div>
-    </div>
-
-    <div class="field">
-      <label for="dobDay" id="dobLabel">Date of birth</label>
-      <div class="dob" role="group" aria-labelledby="dobLabel">
-        <select id="dobDay" name="dobDay" aria-label="Day"></select>
-        <select id="dobMonth" name="dobMonth" aria-label="Month"></select>
-        <select id="dobYear" name="dobYear" aria-label="Year"></select>
+    <div class="verify-block">
+      <div class="tabs" role="group" aria-label="Identification type">
+        <button type="button" class="tab" data-id-tab="nin" aria-pressed="true">NIN</button>
+        <button type="button" class="tab" data-id-tab="vnin" aria-pressed="false">Virtual NIN</button>
       </div>
-      <div class="hint">Donors must be between 18 and 65 years old.</div>
-    </div>
 
-    <div class="field">
-      <label for="phone">Phone</label>
-      <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
-    </div>
-
-    <div class="field">
-      <label id="btLabel">Blood type</label>
-      <div class="chips" data-blood-types role="group" aria-labelledby="btLabel"></div>
-    </div>
-
-    <div class="row">
       <div class="field">
-        <label for="state">State</label>
-        <select id="state" name="state" data-states></select>
+        <label for="nin">National Identification Number (NIN)</label>
+        <input id="nin" name="nin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" />
+        <div class="hint">11 digits from your NIMC slip. We check it against NIMC data and never store the raw number.</div>
       </div>
-      <div class="field">
-        <label for="lga">LGA</label>
-        <select id="lga" name="lga" disabled>
-          <option value="">Select a state first</option>
-        </select>
-        <div class="hint" id="lgaHint"></div>
+
+      <div class="field" hidden>
+        <label for="vnin">Virtual NIN (vNIN)</label>
+        <input id="vnin" name="vnin" class="mono" placeholder="VNIN1234567890AB" maxlength="16" />
+        <div class="hint">Generate one in the NIMC app or on the NIMC portal. It is 16 characters and expires after 72 hours.</div>
       </div>
+
+      <button type="button" class="btn btn-primary btn-block" data-verify-btn>Verify identity</button>
+      <div class="verify-panel" data-verify-panel hidden></div>
     </div>
 
-    <label class="checkbox">
-      <input type="checkbox" name="consent" required />
-      <span>I confirm my details are correct and I am healthy to donate. I can be contacted by partner hospitals about matching requests.</span>
-    </label>
+    <div data-locked>
+      <div class="field">
+        <label for="dobDay" id="dobLabel">Date of birth</label>
+        <div class="dob" role="group" aria-labelledby="dobLabel">
+          <select id="dobDay" name="dobDay" aria-label="Day"></select>
+          <select id="dobMonth" name="dobMonth" aria-label="Month"></select>
+          <select id="dobYear" name="dobYear" aria-label="Year"></select>
+        </div>
+        <div class="hint">Donors must be between 18 and 65 years old.</div>
+      </div>
 
-    <button class="btn btn-primary btn-block" type="submit">Create donor account</button>
+      <div class="field">
+        <label for="phone">Phone</label>
+        <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
+      </div>
+
+      <div class="field">
+        <label id="btLabel">Blood type</label>
+        <div class="chips" data-blood-types role="group" aria-labelledby="btLabel"></div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="state">State</label>
+          <select id="state" name="state" data-states></select>
+        </div>
+        <div class="field">
+          <label for="lga">LGA</label>
+          <select id="lga" name="lga" disabled>
+            <option value="">Select a state first</option>
+          </select>
+          <div class="hint" id="lgaHint"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Live location <span class="optional">optional</span></label>
+        <button type="button" class="btn btn-ghost btn-block" data-location-btn>Use my location</button>
+        <div class="hint">We check you are really in the state you selected, and how far you are from the hospital.</div>
+        <div class="verify-panel" data-location-panel hidden></div>
+      </div>
+
+      <label class="checkbox">
+        <input type="checkbox" name="consent" required />
+        <span>I confirm my details are correct and I am healthy to donate. I can be contacted by partner hospitals about matching requests.</span>
+      </label>
+    </div>
+
+    <button class="btn btn-primary btn-block" type="submit" disabled>Create donor account</button>
   </form>
 </main>
 
 <footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>NIN data is hashed at rest and never shared with third parties</span><span>&copy; 2026 Pulsive Health</span></div></footer>
 
-<script src="/app.js"></script>
+<script src="/app.js?v=muhmdgr8"></script>
 <script>
   Pulsive.loadMeta();
   Pulsive.buildDob();
   Pulsive.bindLga({ state: "state", lga: "lga", hint: "lgaHint" });
+
+  let verified = null;
+  let locationResult = null;  // "location" would shadow window.location and throw a SyntaxError
+
+  Pulsive.bindIdentityCheck({
+    form: document.getElementById("donorForm"),
+    onVerified: (result, identifier) => {
+      verified = result;
+      // Prefill from the NIN record so the user confirms rather than retypes.
+      const nameField = document.getElementById("name");
+      if (!nameField.value.trim() && result.identity) {
+        nameField.value = [result.identity.firstName, result.identity.otherNames, result.identity.lastName]
+          .filter(Boolean).join(" ").replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
+      }
+      if (identifier && /^\d{11}$/.test(identifier)) {
+        document.getElementById("phone").placeholder = result.identity?.phone
+          ? String(result.identity.phone).replace(/(\d{4})(?=\d)/g, "$1 ") + " (on your NIN)"
+          : "0803 000 0000";
+      }
+    },
+  });
+
+  Pulsive.bindLocationCheck({
+    button: document.querySelector("[data-location-btn]"),
+    onResolved: (result) => { locationResult = result; },
+  });
+
   Pulsive.wireForm({
     form: document.getElementById("donorForm"),
     endpoint: "/api/donors",
     formatPayload: (fd) => ({
       name: fd.get("name"),
       nin: String(fd.get("nin") || "").replace(/\D/g, ""),
+      vnin: fd.get("vnin") || "",
       phone: fd.get("phone"),
       bloodType: Pulsive.selectedBloodType(),
       state: fd.get("state"),
       lga: fd.get("lga"),
       dob: Pulsive.dobValue(),
+      ticket: Pulsive.ticketStore.get("identity"),
+      location: locationResult ? {
+        state: locationResult.location.state,
+        city: locationResult.location.city,
+        lga: locationResult.location.lga,
+        at: locationResult.at,
+        distanceKm: locationResult.distanceKm ?? null,
+        warning: locationResult.warning ?? null,
+      } : null,
     }),
-    onSuccess: (result, form) => {
+    onSuccess: (result) => {
       Pulsive.store.set("pulsive.donor", result.donor);
       const n = document.querySelector("[data-notice]");
-      n.textContent = result.donor.ninVerified
-        ? `NIN verified (ending ${result.donor.ninLast4}). ${result.openRequestsMatching} open request(s) match your type.`
-        : "Donor account created.";
-      form.querySelectorAll(".field, .checkbox, button").forEach((el) => { el.style.display = "none"; });
+      const v = result.donor.verification;
+      n.textContent = `Identity confirmed via ${v ? v.provider : "our partner"} (NIN ending ${result.donor.ninLast4}). ${result.openRequestsMatching} open request(s) match your type.`;
+      document.getElementById("donorForm").querySelectorAll(".field, .checkbox, .verify-block, .tabs, button").forEach((el) => { el.style.display = "none"; });
       const next = document.createElement("a");
       next.className = "btn btn-primary btn-block";
       next.href = "/requests.html";

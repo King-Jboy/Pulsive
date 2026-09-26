@@ -235,6 +235,37 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 .footer { border-top: 1px solid var(--sand); padding: 28px 0; margin-top: 40px; }
 .footer .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; color: var(--ink-soft); font-size: 14px; }
 
+/* ------------------------------------------------------- verification --- */
+.tabs { display: flex; gap: 6px; margin-bottom: 16px; background: var(--sand); padding: 4px; border-radius: var(--radius-pill); }
+.tab {
+  flex: 1; padding: 10px 14px; border: 0; border-radius: var(--radius-pill); cursor: pointer;
+  background: transparent; font-family: var(--body); font-size: 14px; font-weight: 600; color: var(--ink-soft);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.tab[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(26, 21, 23, 0.12); }
+.tab:focus-visible { outline: 3px solid var(--crimson); outline-offset: 1px; }
+
+.verify-block { margin-bottom: 8px; }
+.optional { font-weight: 400; color: var(--placeholder); font-size: 13px; }
+
+.verify-panel { margin-top: 14px; padding: 16px; border-radius: var(--radius-input); font-size: 14px; }
+.verify-panel[hidden] { display: none; }
+.verify-panel.ok { background: #e6f4ec; color: #085c39; }
+.verify-panel.warn { background: #fdf3e3; color: #8a5311; }
+.verify-panel.err { background: var(--crimson-tint); color: var(--crimson); }
+.verify-title { font-family: var(--display); font-weight: 600; margin: 0 0 10px; }
+.verify-note { margin: 10px 0 0; font-size: 12px; opacity: 0.85; }
+.verify-panel p { margin: 0; }
+
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.check { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.check-label { font-weight: 600; }
+.check-detail { opacity: 0.8; margin-left: auto; text-align: right; }
+.mark-sm { font-weight: 700; width: 16px; text-align: center; }
+.check.ok .mark-sm { color: var(--green); }
+.check.bad .mark-sm { color: var(--crimson); }
+.check.skip { opacity: 0.6; }
+
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .page-title { font-family: var(--display); font-size: 40px; letter-spacing: -0.01em; margin: 0 0 8px; }
 

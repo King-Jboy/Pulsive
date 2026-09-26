@@ -30,6 +30,83 @@ No dependencies, no build step. Node 18+.
   until a Pulsive admin verifies it.
 - Blood requests require the patient's NIN to stop fake or duplicate asks.
 
+## Verification
+
+Three checks, each through a swappable provider. **All of them fall back to a
+deterministic mock when no API key is set**, so the whole flow runs offline.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `PULSIVE_IDENTITY_PROVIDER` | `mock` | `dojah`, `mono`, `verifyme`, `checkmyninbvn`, `mock` |
+| `PULSIVE_CAC_PROVIDER` | `mock` | `dojah`, `verifyme`, `mock` |
+| `PULSIVE_GEO_PROVIDER` | `mock` | `geoapify`, `google`, `mock` |
+| `DOJAH_SECRET_KEY` / `DOJAH_APP_ID` | | Dojah credentials |
+| `MONO_SECRET_KEY` | | Mono secret key |
+| `VERIFYME_API_KEY` | | VerifyMe bearer token |
+| `CHECKMYNINBVN_KEY` | | CheckMyNINBVN key (NIN checks are billed per call) |
+| `GEOAPIFY_KEY` / `GOOGLE_MAPS_KEY` | | Reverse geocoding |
+| `PULSIVE_TICKET_SECRET` | dev value | HMAC secret for verification tickets |
+| `PULSIVE_RATE_LIMIT` | `5` | Identity checks per ID per hour |
+
+### NIN and vNIN
+
+NIMC's own Verification Service is a SOAP web service reached over an approved VPN, so it
+is not something a small product can call directly. We go through an aggregator that
+already holds NIMC access, and normalise every response to one shape:
+
+- **Dojah** - `GET /api/v1/kyc/nin/advance` (sandbox NIN `70123456789`)
+- **Mono** - `POST https://api.withmono.com/v3/lookup/nin` (needs KYB)
+- **VerifyMe** - `POST /vapi.verifyme.ng/v1/verifications/identities/nin/{nin}`
+- **CheckMyNINBVN** - `POST /api/nin-verification`, requires `"consent": true`, roughly
+  NGN 150 per lookup
+
+Both identifier forms are accepted:
+
+- **Raw NIN** - 11 digits from the NIMC slip. Hashed immediately, never stored.
+- **vNIN** - the 16-character token NIMC issues through their app or portal. NIMC has
+  moved to this model under the NDPA, so it is the recommended path. Tokens expire after
+  72 hours and we never write one to disk.
+
+### Cross-checking the person against the NIN
+
+The name typed into the form is compared with the name on the NIN record:
+
+- tokens are compared order-independently, so `Okafor Amina` matches `AMINA OKAFOR`
+- Nigerian nickname variants expand in both directions (`Tunde` / `Olatunde`)
+- per-token edit distance absorbs a typo: `Amaina` still matches at 92%
+- a middle name the user leaves out does not fail the check
+- date of birth and phone are checked too, in several Nigerian formats
+- **a field the user did not supply is skipped, never scored as a failure**
+
+Only a full match issues a ticket. A mismatch is refused with a message naming the
+detail that disagrees.
+
+### Tickets
+
+A successful check returns an HMAC-signed ticket that expires in 15 minutes and carries
+the hash of the NIN that was checked. `POST /api/donors` and `POST /api/hospitals` refuse
+to run without one, so a verification cannot be skipped or reused for another person.
+
+### Hospitals
+
+The RC number is looked up on the Corporate Affairs Commission register. The hospital
+name is compared against the registered name, the CAC status must be active, and the
+health licence format is checked. All three pass before the account goes live; anything
+weaker lands in manual review.
+
+### Live location
+
+With explicit consent, the browser's GPS position is reverse geocoded to a state and LGA
+(Geoapify or Google, or nearest-city in the mock). We check the resolved state against
+the one the user selected, and measure the distance to the hospital. Someone who claims
+Lagos while standing in Abuja is flagged rather than quietly accepted. Positions outside
+Nigeria's bounding box are rejected outright.
+
+### Audit
+
+Every attempt is recorded in `data/db.json` with provider, reference, outcome and the
+hashed identifier, never the raw NIN. Read it with `GET /api/verify/audit`.
+
 ## API
 
 | Method | Endpoint | Purpose |
@@ -43,7 +120,13 @@ No dependencies, no build step. Node 18+.
 | POST | `/api/donors` | Register a donor with NIN |
 | POST | `/api/donors/respond` | Pledge to a request (blood type enforced) |
 | GET | `/api/hospitals` | Verified hospitals |
-| POST | `/api/hospitals` | Register a hospital with license ID |
+| POST | `/api/hospitals` | Register a hospital (needs a CAC ticket) |
+| GET | `/api/lgas?state=` | LGAs for a state (767 across 36 states + FCT) |
+| GET | `/api/verify/config` | Which verification providers are live |
+| POST | `/api/verify/nin` | Check a NIN / vNIN and cross-check the person |
+| POST | `/api/verify/hospital` | Confirm a hospital on the CAC register |
+| POST | `/api/verify/location` | Resolve GPS to state / LGA and distance |
+| GET | `/api/verify/audit` | Recent verification attempts |
 
 Errors return `{ "error": "human readable", "field": "input name" }` so forms can show
 the message inline under the right input.

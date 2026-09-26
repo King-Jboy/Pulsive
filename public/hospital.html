@@ -6,7 +6,7 @@
 <title>Register your hospital | Pulsive</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 <script>document.documentElement.classList.add("js")</script>
-<link rel="stylesheet" href="/styles.css" />
+<link rel="stylesheet" href="/styles.css?v=muhmdgr8" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -33,50 +33,67 @@
     </div>
 
     <div class="field">
-      <label for="licenseId">Hospital license ID</label>
-      <input id="licenseId" name="licenseId" class="mono" placeholder="MOH-LAG-00113" required />
-      <div class="hint">Your Ministry of Health or state hospital license number, like MOH-LAG-00113.</div>
+      <label for="cacNumber">CAC registration number</label>
+      <input id="cacNumber" name="cacNumber" class="mono" placeholder="RC 0000142" inputmode="numeric" required />
+      <div class="hint">Your Corporate Affairs Commission RC number. We check it against the public register.</div>
     </div>
 
     <div class="field">
-      <label for="cacNumber">CAC registration number</label>
-      <input id="cacNumber" name="cacNumber" class="mono" placeholder="RC 0000142" />
+      <label for="licenseId">Hospital license ID</label>
+      <input id="licenseId" name="licenseId" class="mono" placeholder="MOH-LAG-00113" required />
+      <div class="hint">Your Ministry of Health or state hospital licence, like MOH-LAG-00113.</div>
     </div>
 
-    <div class="row">
-      <div class="field">
-        <label for="state">State</label>
-        <select id="state" name="state" data-states></select>
+    <button type="button" class="btn btn-primary btn-block" data-verify-btn>Confirm on CAC register</button>
+    <div class="verify-panel" data-verify-panel hidden></div>
+
+    <div data-locked>
+      <div class="row">
+        <div class="field">
+          <label for="state">State</label>
+          <select id="state" name="state" data-states></select>
+        </div>
+        <div class="field">
+          <label for="city">City / LGA</label>
+          <input id="city" name="city" placeholder="Idi-Araba" />
+        </div>
       </div>
-      <div class="field">
-        <label for="city">City / LGA</label>
-        <input id="city" name="city" placeholder="Idi-Araba" />
+
+      <div class="row">
+        <div class="field">
+          <label for="email">Contact person email</label>
+          <input id="email" name="email" type="email" placeholder="bloodbank@hospital.ng" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="phone">Phone</label>
+          <input id="phone" name="phone" placeholder="0805 000 0000" inputmode="tel" autocomplete="tel" />
+        </div>
       </div>
     </div>
 
-    <div class="row">
-      <div class="field">
-        <label for="email">Contact person email</label>
-        <input id="email" name="email" type="email" placeholder="bloodbank@hospital.ng" autocomplete="email" />
-      </div>
-      <div class="field">
-        <label for="phone">Phone</label>
-        <input id="phone" name="phone" placeholder="0805 000 0000" inputmode="tel" autocomplete="tel" />
-      </div>
-    </div>
-
-    <button class="btn btn-primary btn-block" type="submit">Submit for verification</button>
+    <button class="btn btn-primary btn-block" type="submit" disabled>Submit for verification</button>
   </form>
 </main>
 
 <footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>License IDs are hashed at rest</span><span>&copy; 2026 Pulsive Health</span></div></footer>
 
-<script src="/app.js"></script>
+<script src="/app.js?v=muhmdgr8"></script>
 <script>
   Pulsive.loadMeta();
+  Pulsive.bindHospitalCheck();
   Pulsive.wireForm({
     form: document.getElementById("hospitalForm"),
     endpoint: "/api/hospitals",
+    formatPayload: (fd) => ({
+      name: fd.get("name"),
+      licenseId: fd.get("licenseId"),
+      cacNumber: fd.get("cacNumber"),
+      state: fd.get("state"),
+      city: fd.get("city"),
+      email: fd.get("email"),
+      phone: fd.get("phone"),
+      ticket: Pulsive.ticketStore.get("hospital"),
+    }),
     onSuccess: (result) => {
       Pulsive.store.set("pulsive.hospital", result.hospital);
       const n = document.querySelector("[data-notice]");

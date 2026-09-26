@@ -747,7 +747,21 @@ function serveStatic(req, res, pathname) {
       res.end("Not found");
       return;
     }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    // ETag from mtime + size so the browser revalidates cheaply instead of
+    // either re-downloading or, worse, silently serving a stale script.
+    const stat = fs.statSync(file);
+    const etag = `W/"${stat.size}-${Math.round(stat.mtimeMs)}"`;
+    const headers = {
+      "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
+      "Cache-Control": "no-cache",
+      ETag: etag,
+    };
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(buf);
   });
 }

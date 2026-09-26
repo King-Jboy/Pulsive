@@ -206,6 +206,223 @@ const Pulsive = (() => {
     else reset();
   };
 
+  /* ------------------------------------------------------ verification --- */
+
+  const ticketStore = {
+    get: (kind) => {
+      try { return sessionStorage.getItem(`pulsive.ticket.${kind}`); } catch { return null; }
+    },
+    set: (kind, value) => { try { sessionStorage.setItem(`pulsive.ticket.${kind}`, value); } catch {} },
+    clear: (kind) => { try { sessionStorage.removeItem(`pulsive.ticket.${kind}`); } catch {} },
+  };
+
+  const CHECK_ICON = { true: "✓", false: "✕", null: "–" };
+
+  /** Render the per-field result of an identity or CAC check. */
+  const renderChecks = (checks) =>
+    checks
+      .map(
+        (c) => `<li class="check ${c.match === true ? "ok" : c.match === false ? "bad" : "skip"}">
+          <span class="mark-sm" aria-hidden="true">${CHECK_ICON[String(c.match)]}</span>
+          <span class="check-label">${Pulsive.escapeHtml(c.label)}</span>
+          <span class="check-detail">${Pulsive.escapeHtml(c.detail)}</span>
+        </li>`
+      )
+      .join("");
+
+  /** Ask the browser where the user is, with an explicit consent prompt. */
+  const currentPosition = () =>
+    new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error("This browser cannot share a location."));
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+        (err) => reject(new Error(
+          err.code === 1
+            ? "Location permission denied. You can still register without it."
+            : "Could not get your location. Check that location services are on."
+        )),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    });
+
+  const verifyIdentity = (payload) =>
+    api("/api/verify/nin", { method: "POST", body: JSON.stringify({ consent: true, ...payload }) });
+
+  const verifyHospitalRecord = (payload) =>
+    api("/api/verify/hospital", { method: "POST", body: JSON.stringify(payload) });
+
+  const verifyLocation = (payload) => {
+    if (payload.position) delete payload.position;
+    return api("/api/verify/location", { method: "POST", body: JSON.stringify({ consent: true, ...payload }) });
+  };
+
+  /* --------------------------------------------- donor identity section --- */
+
+  /**
+   * Wire the NIN / vNIN step on the donor form. The rest of the form stays
+   * locked until the server issues a verification ticket.
+   */
+  const bindIdentityCheck = ({ form, onVerified }) => {
+    const panel = document.querySelector("[data-verify-panel]");
+    const button = document.querySelector("[data-verify-btn]");
+    const tabs = document.querySelectorAll("[data-id-tab]");
+    const ninInput = document.getElementById("nin");
+    const vninInput = document.getElementById("vnin");
+    const locked = document.querySelectorAll("[data-locked]");
+    let mode = "nin";
+
+    const setLocked = (lockedNow) => {
+      locked.forEach((el) => {
+        el.style.display = lockedNow ? "none" : "";
+        el.querySelectorAll("input, select, textarea, button").forEach((f) => { f.disabled = lockedNow; });
+      });
+      const submit = form.querySelector("[type=submit]");
+      if (submit) submit.disabled = lockedNow;
+    };
+    setLocked(true);
+
+    tabs.forEach((tab) =>
+      tab.addEventListener("click", () => {
+        mode = tab.dataset.idTab;
+        tabs.forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
+        if (mode === "nin") {
+          ninInput.closest(".field").hidden = false;
+          vninInput.closest(".field").hidden = true;
+        } else {
+          ninInput.closest(".field").hidden = true;
+          vninInput.closest(".field").hidden = false;
+        }
+      })
+    );
+
+    button.addEventListener("click", async () => {
+      const identifier = (mode === "vnin" ? vninInput : ninInput).value.trim();
+      if (!identifier) {
+        panel.hidden = false;
+        panel.className = "verify-panel err";
+        panel.innerHTML = `<p>${mode === "vnin" ? "Paste the virtual NIN from the NIMC app." : "Enter your 11 digit NIN first."}</p>`;
+        return;
+      }
+      const payload = mode === "vnin" ? { vnin: identifier } : { nin: identifier.replace(/\D/g, "") };
+      payload.name = form.querySelector("[name=name]").value.trim();
+      payload.dob = dobValue(form);
+      payload.phone = form.querySelector("[name=phone]").value.trim();
+
+      button.disabled = true;
+      button.textContent = "Checking with NIMC...";
+      try {
+        const result = await verifyIdentity(payload);
+        panel.hidden = false;
+        panel.className = "verify-panel ok";
+        panel.innerHTML = `
+          <p class="verify-title">Identity confirmed</p>
+          <ul class="checks">${renderChecks(result.checks)}</ul>
+          <p class="verify-note">Checked via ${Pulsive.escapeHtml(result.provider)} (ref ${Pulsive.escapeHtml(String(result.reference).slice(0, 18))}). We never store your NIN.</p>`;
+        ticketStore.set("identity", result.ticket);
+        setLocked(false);
+        if (onVerified) onVerified(result, identifier);
+      } catch (err) {
+        ticketStore.clear("identity");
+        panel.hidden = false;
+        panel.className = "verify-panel err";
+        panel.innerHTML = `<p>${Pulsive.escapeHtml(err.message)}</p>`;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Verify identity";
+      }
+    });
+  };
+
+  /** Optional location step: resolves state/LGA and distance to a hospital. */
+  const bindLocationCheck = ({ button, hospitalId = () => null, onResolved } = {}) => {
+    const panel = document.querySelector("[data-location-panel]");
+    if (!button || !panel) return;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      button.textContent = "Locating you...";
+      try {
+        const pos = await currentPosition();
+        const result = await verifyLocation({ lat: pos.lat, lon: pos.lon, hospitalId: hospitalId() });
+        panel.hidden = false;
+        panel.className = `verify-panel ${result.warning ? "warn" : "ok"}`;
+        const rows = [
+          ["Resolved", result.location.formatted],
+          ["Accuracy", `± ${Math.round(pos.accuracy)} m`],
+          ["State matches your form", result.stateMatches === undefined ? "n/a" : result.stateMatches ? "Yes" : "No"],
+        ];
+        if (result.distanceKm !== undefined) rows.push(["Distance to hospital", `${result.distanceKm} km`]);
+        panel.innerHTML = `
+          <p class="verify-title">${result.warning ? "Location needs a second look" : "Location confirmed"}</p>
+          <ul class="checks">${rows
+            .map(([label, detail]) => `<li class="check ok"><span class="check-label">${Pulsive.escapeHtml(label)}</span><span class="check-detail">${Pulsive.escapeHtml(detail)}</span></li>`)
+            .join("")}</ul>
+          ${result.warning ? `<p class="verify-note">${Pulsive.escapeHtml(result.warning)}</p>` : ""}`;
+        if (onResolved) onResolved(result);
+      } catch (err) {
+        panel.hidden = false;
+        panel.className = "verify-panel err";
+        panel.innerHTML = `<p>${Pulsive.escapeHtml(err.message)}</p>`;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Use my location";
+      }
+    });
+  };
+
+  /** CAC confirmation step on the hospital form. */
+  const bindHospitalCheck = ({ onVerified }) => {
+    const panel = document.querySelector("[data-verify-panel]");
+    const button = document.querySelector("[data-verify-btn]");
+    const locked = document.querySelectorAll("[data-locked]");
+    let ticket = null;
+
+    const setLocked = (lockedNow) => {
+      locked.forEach((el) => {
+        el.style.display = lockedNow ? "none" : "";
+        el.querySelectorAll("input, select, textarea, button").forEach((f) => { f.disabled = lockedNow; });
+      });
+      const submit = document.querySelector("#hospitalForm [type=submit]");
+      if (submit) submit.disabled = lockedNow;
+    };
+    setLocked(true);
+
+    button.addEventListener("click", async () => {
+      const name = document.querySelector("#hospitalForm [name=name]").value.trim();
+      const rc = document.querySelector("#hospitalForm [name=cacNumber]").value.replace(/\D/g, "");
+      const licenseId = document.querySelector("#hospitalForm [name=licenseId]").value.trim();
+      if (!name || !rc) {
+        panel.hidden = false;
+        panel.className = "verify-panel err";
+        panel.innerHTML = "<p>Enter the hospital name and RC number first.</p>";
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Checking CAC register...";
+      try {
+        const result = await verifyHospitalRecord({ rcNumber: rc, name, licenseId });
+        ticket = result.ticket;
+        panel.hidden = false;
+        panel.className = result.ticket ? "verify-panel ok" : "verify-panel warn";
+        panel.innerHTML = `
+          <p class="verify-title">${result.ticket ? "Company confirmed" : "Needs a manual review"}</p>
+          <ul class="checks">${renderChecks(result.checks)}</ul>
+          <p class="verify-note">${Pulsive.escapeHtml(result.company?.companyName || "")} &middot; status ${Pulsive.escapeHtml(result.company?.status || "unknown")}</p>`;
+        if (result.ticket) {
+          ticketStore.set("hospital", result.ticket);
+          setLocked(false);
+          if (onVerified) onVerified(result);
+        }
+      } catch (err) {
+        panel.hidden = false;
+        panel.className = "verify-panel err";
+        panel.innerHTML = `<p>${Pulsive.escapeHtml(err.message)}</p>`;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Confirm on CAC register";
+      }
+    });
+  };
+
   const store = {
     get(key) {
       try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -404,5 +621,5 @@ const Pulsive = (() => {
     return el ? el.textContent.trim() : "";
   };
 
-  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga };
+  return { api, escapeHtml, store, loadMeta, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga, ticketStore, renderChecks, currentPosition, verifyIdentity, verifyHospitalRecord, verifyLocation, bindIdentityCheck, bindLocationCheck, bindHospitalCheck };
 })();
