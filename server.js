@@ -919,72 +919,156 @@ const routes = {
     const body = await readBody(req);
     const db = load();
 
+    // With a CAC provider configured, the register is checked automatically and
+    // the hospital goes live on a match. Without one, the hospital still
+    // registers but lands in manual review, so an operator can check the CAC
+    // public portal by hand. Neither route lets an unverified hospital post.
     const ticket = verify.readTicket(body.ticket);
+    const cacLive = verify.hasLiveCac() || verify.CONFIG.allowMock;
     if (!ticket || ticket.kind !== "hospital") {
-      return fail(400, "Confirm your hospital on the CAC register before submitting.", "cacNumber");
+      if (cacLive) {
+        return fail(400, "Confirm your hospital on the CAC register before submitting.", "cacNumber");
+      }
+      return registerHospital({ db, body, ticket: null });
     }
     if (ticket.rcNumber !== String(body.cacNumber || "").replace(/\D/g, "")) {
       return fail(400, "That RC number is not the one you verified. Check it again.", "cacNumber");
     }
+    return registerHospital({ db, body, ticket });
+  },
 
-    const licenseError = validateLicenseId(body.licenseId);
-    if (licenseError) return fail(400, licenseError, "licenseId");
-    if (!body.name || !String(body.name).trim()) return fail(400, "Hospital name is required.", "name");
-    const stateError = validateState(body.state);
-    if (stateError) return fail(400, stateError, "state");
-    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
-      return fail(400, "Enter a valid contact email.", "email");
-    }
-    const phoneInput = body.phone || "";
-    if (phoneInput) {
-      const phoneError = validatePhone(phoneInput);
-      if (phoneError) return fail(400, phoneError, "phone");
-    }
-
-    const license = String(body.licenseId).trim().toUpperCase();
-    if (db.hospitals.some((h) => h.licenseHash === hashLicense(license))) {
-      return fail(409, "That license ID is already registered.", "licenseId");
-    }
-
-    const hospital = {
-      id: id("hosp"),
-      name: String(body.name).trim(),
-      licenseId: license,
-      licenseHash: hashLicense(license),
-      cacNumber: String(body.cacNumber || "").trim(),
-      state: body.state,
-      city: String(body.city || "").trim(),
-      email: String(body.email || "").trim(),
-      phone: verify.parseNigerianPhone(phoneInput).e164 || null,
-      phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
-      lat: body.location?.lat ?? null,
-      lon: body.location?.lon ?? null,
-      // A CAC hit with a matching name and an active licence goes live; anything
-      // weaker waits for a human.
-      status: ticket.verdict === "verified" ? "verified" : "pending",
-      verification: {
-        provider: verify.CONFIG.cacProvider,
-        reference: ticket.reference,
-        verifiedAt: new Date().toISOString(),
-        verdict: ticket.verdict,
-      },
-      createdAt: new Date().toISOString(),
-    };
-    db.hospitals.push(hospital);
-    audit(db, { kind: "hospital_registered", identifierHash: hospital.licenseHash, reference: ticket.reference, outcome: hospital.status });
-    await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: hospital, hospitalId: hospital.id });
-    save(db);
+  /** Hospitals waiting for a human decision. Operator use, token required. */
+  "GET /api/admin/hospitals": async (req, res, url) => {
+    const denied = requireAdmin(req);
+    if (denied) return denied;
+    const db = load();
+    const status = url.searchParams.get("status") || "pending";
     return {
-      hospital: publicHospital(hospital),
-      message:
-        hospital.status === "verified"
-          ? "CAC record confirmed. Your hospital is live on Pulsive."
-          : "License submitted for review. You can post requests once a Pulsive admin verifies it.",
+      count: db.hospitals.filter((h) => h.status === status).length,
+      hospitals: db.hospitals.filter((h) => h.status === status).map(publicHospital),
     };
+  },
+
+  "POST /api/admin/hospitals/approve": async (req) => {
+    const denied = requireAdmin(req);
+    if (denied) return denied;
+    const body = await readBody(req);
+    const db = load();
+    const hospital = db.hospitals.find((h) => h.id === body.hospitalId);
+    if (!hospital) return fail(404, "No such hospital.");
+    if (hospital.status === "verified") return fail(409, "That hospital is already verified.");
+    hospital.status = "verified";
+    hospital.verifiedBy = "admin";
+    hospital.reviewedAt = new Date().toISOString();
+    // The operator is attesting they checked the register by hand.
+    hospital.verification = {
+      provider: "manual",
+      reference: body.reference || `manual-${Date.now()}`,
+      verifiedAt: new Date().toISOString(),
+      verdict: "verified",
+      note: "Approved by an operator after checking the CAC public register.",
+    };
+    audit(db, { kind: "hospital_approved", identifierHash: hospital.licenseHash, reference: hospital.verification.reference, outcome: "verified" });
+    save(db);
+    return { hospital: publicHospital(hospital), message: `${hospital.name} is now verified and can post blood requests.` };
+  },
+
+  "POST /api/admin/hospitals/reject": async (req) => {
+    const denied = requireAdmin(req);
+    if (denied) return denied;
+    const body = await readBody(req);
+    const db = load();
+    const hospital = db.hospitals.find((h) => h.id === body.hospitalId);
+    if (!hospital) return fail(404, "No such hospital.");
+    hospital.status = "rejected";
+    hospital.reviewedAt = new Date().toISOString();
+    hospital.rejectionReason = String(body.reason || "Did not match the register.").slice(0, 300);
+    audit(db, { kind: "hospital_rejected", identifierHash: hospital.licenseHash, outcome: "rejected" });
+    save(db);
+    return { hospital: publicHospital(hospital) };
   },
 
   "GET /api/hospitals": async () => load().hospitals.filter((h) => h.status === "verified").map(publicHospital),
 };
+
+/** Operator endpoints need the admin token, and say so if it is absent. */
+function requireAdmin(req) {
+  const expected = verify.CONFIG.adminToken;
+  if (!expected) {
+    return fail(503, "Set PULSIVE_ADMIN_TOKEN before using the operator endpoints.", "adminToken");
+  }
+  const given = req.headers["x-admin-token"] || "";
+  const a = Buffer.from(String(given));
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return fail(403, "Not authorised.", "adminToken");
+  }
+  return null;
+}
+
+/** Shared by the automatic and the manual route into hospital registration. */
+async function registerHospital({ db, body, ticket }) {
+  const licenseError = validateLicenseId(body.licenseId);
+  if (licenseError) return fail(400, licenseError, "licenseId");
+  if (!body.name || !String(body.name).trim()) return fail(400, "Hospital name is required.", "name");
+  const stateError = validateState(body.state);
+  if (stateError) return fail(400, stateError, "state");
+  if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
+    return fail(400, "Enter a valid contact email.", "email");
+  }
+  const phoneInput = body.phone || "";
+  if (phoneInput) {
+    const phoneError = validatePhone(phoneInput);
+    if (phoneError) return fail(400, phoneError, "phone");
+  }
+
+  const license = String(body.licenseId).trim().toUpperCase();
+  if (db.hospitals.some((h) => h.licenseHash === hashLicense(license))) {
+    return fail(409, "That license ID is already registered.", "licenseId");
+  }
+
+  const status = ticket && ticket.verdict === "verified" ? "verified" : "pending";
+  const hospital = {
+    id: id("hosp"),
+    name: String(body.name).trim(),
+    licenseId: license,
+    licenseHash: hashLicense(license),
+    cacNumber: String(body.cacNumber || "").trim(),
+    state: body.state,
+    city: String(body.city || "").trim(),
+    email: String(body.email || "").trim(),
+    phone: verify.parseNigerianPhone(phoneInput).e164 || null,
+    phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
+    lat: body.location?.lat ?? null,
+    lon: body.location?.lon ?? null,
+    status,
+    verification: ticket
+      ? {
+          provider: verify.CONFIG.cacProvider,
+          reference: ticket.reference,
+          verifiedAt: new Date().toISOString(),
+          verdict: ticket.verdict,
+        }
+      : { provider: "none", verdict: "awaiting-review", verifiedAt: null, reference: null },
+    createdAt: new Date().toISOString(),
+  };
+  db.hospitals.push(hospital);
+  audit(db, {
+    kind: "hospital_registered",
+    identifierHash: hospital.licenseHash,
+    reference: ticket ? ticket.reference : null,
+    outcome: status,
+  });
+  await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: hospital, hospitalId: hospital.id });
+  save(db);
+  return {
+    hospital: publicHospital(hospital),
+    message:
+      status === "verified"
+        ? "CAC record confirmed. Your hospital is live on Pulsive."
+        : "Submitted for review. Check the CAC public register, then a Pulsive operator approves it. You can post blood requests once that happens.",
+  };
+}
 
 /**
  * Resolve who a rights request is about. A fresh verification ticket is
@@ -1051,6 +1135,9 @@ function publicHospital(h) {
     phone: h.phone || "",
     status: h.status,
     verification: h.verification || null,
+    // Only ever populated for a hospital an operator turned down, and those
+    // never appear in the public list.
+    rejectionReason: h.rejectionReason || null,
   };
 }
 

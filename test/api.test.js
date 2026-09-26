@@ -63,7 +63,7 @@ async function run() {
   if (fs.existsSync(DATA_FILE)) fs.unlinkSync(DATA_FILE);
 
   const server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1" },
+    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1", PULSIVE_ADMIN_TOKEN: "test-admin-token" },
     stdio: "ignore",
   });
 
@@ -415,6 +415,68 @@ async function run() {
       const afterErase = readDb();
       check("the donor record is gone from the store", !afterErase.donors.some((d) => d.name === "Amina Okafor"));
       check("consent rows for that subject are gone", !afterErase.consent.some((c) => c.subjectId));
+    }
+
+    console.log("\nhospital review without a CAC provider");
+    {
+      const noToken = await api("/api/admin/hospitals");
+      check("the operator list refuses a request with no token", noToken.status === 403, `${noToken.status} ${noToken.body.error}`);
+      const wrongToken = await api("/api/admin/hospitals", { headers: { "x-admin-token": "guessing" } });
+      check("the operator list refuses a wrong token", wrongToken.status === 403, `${wrongToken.status}`);
+
+      // The manual route is what a real deployment looks like with no CAC key,
+      // so it needs an instance with sample lookups switched off.
+      const prodPort = PORT + 2;
+      const prod = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+        env: { ...process.env, PORT: String(prodPort), PULSIVE_ALLOW_MOCK: "0", PULSIVE_ADMIN_TOKEN: "prod-token" },
+        stdio: "ignore",
+      });
+      const call = async (route, payload, headers = {}) => {
+        const res = await fetch(`http://127.0.0.1:${prodPort}${route}`, {
+          method: "POST", headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify(payload),
+        });
+        return { status: res.status, body: await res.json().catch(() => ({})) };
+      };
+      try {
+        let up = false;
+        for (let i = 0; i < 60 && !up; i += 1) {
+          try { up = (await fetch(`http://127.0.0.1:${prodPort}/api/health`)).ok; }
+          catch { await new Promise((r) => setTimeout(r, 200)); }
+        }
+
+        const submitted = await call("/api/hospitals", {
+          name: "Ibadan Community Clinic", licenseId: "MOH-OYO-00555", cacNumber: "RC 5544332",
+          state: "Oyo", city: "Ibadan", phone: "08031234567",
+        });
+        check("with no CAC provider a hospital can still register", submitted.status === 200, submitted.body.error);
+        check("but it is held for review, not live", submitted.body.hospital?.status === "pending", submitted.body.hospital?.status);
+        check("and the reason is stated", /review/i.test(submitted.body.message || ""), submitted.body.message);
+
+        const publicListBefore = await (await fetch(`http://127.0.0.1:${prodPort}/api/hospitals`)).json();
+        check("a hospital under review is not in the public list", !publicListBefore.some((h) => h.id === submitted.body.hospital?.id));
+
+        const hid = submitted.body.hospital?.id;
+        const wrongOnProd = await call("/api/admin/hospitals/approve", { hospitalId: hid }, { "x-admin-token": "nope" });
+        check("approval with a wrong token is refused", wrongOnProd.status === 403, `${wrongOnProd.status}`);
+
+        const approved = await call("/api/admin/hospitals/approve", { hospitalId: hid, reference: "checked on icrp.cac.gov.ng" }, { "x-admin-token": "prod-token" });
+        check("the operator can approve it", approved.body.hospital?.status === "verified", approved.body.error);
+        check("the manual approval is recorded as manual, not as a CAC hit", approved.body.hospital?.verification?.provider === "manual");
+        check("the operator reference is kept", /icrp/.test(approved.body.hospital?.verification?.reference || ""));
+
+        const listAfter = await (await fetch(`http://127.0.0.1:${prodPort}/api/hospitals`)).json();
+        check("an approved hospital joins the public list", listAfter.some((h) => h.id === hid), JSON.stringify(listAfter.map((h) => h.name)));
+
+        const rejected = await call("/api/admin/hospitals/reject", { hospitalId: hid, reason: "Name did not match the register." }, { "x-admin-token": "prod-token" });
+        check("an operator can reject instead", rejected.body.hospital?.status === "rejected", rejected.body.error);
+        check("the reason is kept", /did not match/i.test(rejected.body.hospital?.rejectionReason || ""));
+
+        const missing = await call("/api/admin/hospitals/approve", { hospitalId: "hosp_nope" }, { "x-admin-token": "prod-token" });
+        check("approving an unknown hospital is a 404", missing.status === 404);
+      } finally {
+        prod.kill();
+      }
     }
 
     console.log("\nprivacy notice");

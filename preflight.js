@@ -50,7 +50,9 @@ if (identityProvider === "mock") {
 // 2. hospital verification
 const cacProvider = (v("PULSIVE_CAC_PROVIDER") || "mock").toLowerCase();
 if (cacProvider === "mock") {
-  add(false, "Hospitals", "CAC provider not set, so no hospital can go live automatically. Manual approval is the fallback.");
+  add(has("PULSIVE_ADMIN_TOKEN"), "Hospitals", has("PULSIVE_ADMIN_TOKEN")
+    ? "No CAC provider. Hospitals register into manual review and you approve them at /api/admin/hospitals."
+    : "No CAC provider and no PULSIVE_ADMIN_TOKEN. Hospitals can register, but nothing can ever approve them, so the service stays inoperable.");
 } else {
   const missing = (CAC_KEYS[cacProvider] || []).filter((k) => !has(k));
   add(missing.length === 0, "Hospitals", missing.length ? `${cacProvider} needs ${missing.join(" and ")}.` : `${cacProvider} configured.`);

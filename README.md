@@ -209,6 +209,21 @@ hashed identifier, never the raw NIN. Read it with `GET /api/verify/audit`.
 | GET | `/api/notifications` | What was sent, and whether it arrived |
 | GET | `/api/consent/purposes` | The separate purposes consent is asked for |
 
+### Registering a hospital
+
+With a CAC provider configured, the RC number is checked automatically and the
+hospital goes live on a match. Without one, registration still works and the
+hospital lands in manual review, so an operator can check the CAC public portal
+by hand and approve it. Either way an unverified hospital cannot post a request.
+
+```bash
+curl -H "x-admin-token: $PULSIVE_ADMIN_TOKEN" localhost:3000/api/admin/hospitals
+curl -X POST -H "x-admin-token: $PULSIVE_ADMIN_TOKEN" -H "Content-Type: application/json"   -d '{"hospitalId":"hosp_...","reference":"checked on icrp.cac.gov.ng"}'   localhost:3000/api/admin/hospitals/approve
+```
+
+Set `PULSIVE_ADMIN_TOKEN` or these endpoints refuse everything, and without it
+nothing can ever go live.
+
 ### Alert escalation
 
 An emergency alert that silently fails is worse than one that was never sent,
