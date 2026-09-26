@@ -173,6 +173,25 @@ hashed identifier, never the raw NIN. Read it with `GET /api/verify/audit`.
 | POST | `/api/verify/hospital` | Confirm a hospital on the CAC register |
 | POST | `/api/verify/location` | Resolve GPS to state / LGA and distance |
 | GET | `/api/verify/audit` | Recent verification attempts |
+| POST | `/api/rights/access` | Everything held about a person (needs identity check) |
+| POST | `/api/rights/export` | Portable copy in machine-readable JSON |
+| POST | `/api/rights/withdraw` | Withdraw consent for one purpose, or all |
+| POST | `/api/rights/erase` | Erase, severing identity from transfusion records |
+| POST | `/api/notifications/dlr` | Delivery receipts from the SMS provider |
+| GET | `/api/notifications` | What was sent, and whether it arrived |
+| GET | `/api/consent/purposes` | The separate purposes consent is asked for |
+
+### Consent and rights
+
+A `consent: true` boolean is not consent evidence. Every purpose is recorded as its
+own ledger entry with the notice version, the method, and a timestamp, and
+withdrawal adds a record rather than deleting one, so the history is the proof.
+Donor registration is refused unless consent exists for each purpose that applies.
+
+Rights requests require a fresh identity check, so they cannot be used to look up
+somebody else by guessing a NIN. Erasure severs identity from transfusion records
+rather than destroying them: blood safety and haemovigilance need the event, and
+the event no longer names anybody.
 
 Errors return `{ "error": "human readable", "field": "input name" }` so forms can show
 the message inline under the right input.

@@ -9,6 +9,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const verify = require("./lib/verify");
 const notify = require("./lib/notify");
+const consent = require("./lib/consent");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -66,7 +67,7 @@ function seed() {
     donors: [
       {
         id: "don_seed_1",
-        name: "Amina Okafor",
+        name: "Ngozi Ihedioha (sample record)",
         bloodType: "O+",
         state: "Oyo",
         lga: "Ibadan North",
@@ -80,7 +81,7 @@ function seed() {
       },
       {
         id: "don_seed_2",
-        name: "Tunde Bakare",
+        name: "Emeka Nwosu (sample record)",
         bloodType: "B+",
         state: "Lagos",
         lga: "Ikeja",
@@ -277,22 +278,45 @@ function json(res, status, body) {
   res.end(payload);
 }
 
-function readBody(req) {
+function readBody(req, timeoutMs = 15000) {
+  // A request body can only be read once. Several routes need it in more than
+  // one place (the handler and its subject resolver), so cache the parsed
+  // result: a second read of an exhausted stream would never emit "end".
+  if (req.pulsiveBody !== undefined) return Promise.resolve(req.pulsiveBody);
+
   return new Promise((resolve, reject) => {
     let raw = "";
+    let settled = false;
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(arg);
+    };
+    const timer = setTimeout(
+      () => finish(reject, new Error("Request body timed out.")),
+      timeoutMs
+    );
     req.on("data", (chunk) => {
       raw += chunk;
-      if (raw.length > 1e6) reject(new Error("Payload too large"));
+      if (raw.length > 1e6) finish(reject, new Error("Payload too large"));
     });
     req.on("end", () => {
-      if (!raw) return resolve({});
+      if (!raw) {
+        req.pulsiveBody = {};
+        return finish(resolve, {});
+      }
       try {
-        resolve(JSON.parse(raw));
+        req.pulsiveBody = JSON.parse(raw);
+        finish(resolve, req.pulsiveBody);
       } catch {
-        reject(new Error("Invalid JSON body"));
+        finish(reject, new Error("Invalid JSON body"));
       }
     });
-    req.on("error", reject);
+    // A dropped connection must not leave this promise pending: every write
+    // queues behind it, so one hung read would wedge the whole API.
+    req.on("aborted", () => finish(reject, new Error("Request aborted.")));
+    req.on("error", (err) => finish(reject, err));
   });
 }
 
@@ -345,6 +369,128 @@ const routes = {
     save(db);
     return { matched: true, id: row.id, state: row.state };
   },
+
+  /**
+   * Data-subject rights. Every one of these requires a fresh identity
+   * verification ticket, so nobody can read or erase somebody else's record by
+   * guessing a NIN.
+   */
+  "POST /api/rights/access": async (req) => {
+    const r = await resolveSubject(req);
+    if (!r.ok) return r.error;
+    const { db, subject, identifier } = r;
+    return {
+      ok: true,
+      subject,
+      holding: {
+        donor: subject.donor ? publicDonor(subject.donor) : null,
+        pledges: db.requests
+          .filter((r) => (r.responses || []).some((x) => x.donorId === subject.donor?.id))
+          .map((r) => ({ requestId: r.id, hospital: r.hospitalName, bloodType: r.bloodType, at: r.createdAt })),
+        patientRequests: db.requests
+          .filter((r) => r.patientNinHash === subject.hash)
+          .map((r) => ({ requestId: r.id, hospital: r.hospitalName, bloodType: r.bloodType, at: r.createdAt })),
+        notifications: (db.notifications || []).filter((n) => n.donorId === subject.donor?.id).length,
+        consent: consent.historyFor(db, subject.hash),
+        verification: subject.donor?.verification || null,
+      },
+    };
+  },
+
+  /** Portability: a structured, machine readable copy they can take elsewhere. */
+  "POST /api/rights/export": async (req) => {
+    const r = await resolveSubject(req);
+    if (!r.ok) return r.error;
+    const { db, subject, identifier } = r;
+    return {
+      ok: true,
+      exportedAt: new Date().toISOString(),
+      format: "application/json",
+      subject: { identifier: `ending ${identifier.replace(/\D/g, "").slice(-4)}` },
+      donor: subject.donor ? publicDonor(subject.donor) : null,
+      pledges: db.requests
+        .filter((r) => (r.responses || []).some((x) => x.donorId === subject.donor?.id))
+        .map((r) => ({ requestId: r.id, hospital: r.hospitalName, bloodType: r.bloodType, at: r.createdAt })),
+      consent: consent.historyFor(db, subject.hash),
+    };
+  },
+
+  /** Withdrawal has to be exactly as easy as giving, so it is a single call. */
+  "POST /api/rights/withdraw": async (req) => {
+    const body = await readBody(req);
+    const r = await resolveSubject(req);
+    if (!r.ok) return r.error;
+    const { db, subject } = r;
+    const result = consent.withdraw(db, {
+      subjectId: subject.hash,
+      purpose: body.purpose || null,
+      ip: req.socket.remoteAddress,
+    });
+    if (subject.donor) {
+      // Withdrawing everything must actually stop everything: out of the
+      // matching pool, no contact number, no location to share.
+      const all = !body.purpose;
+      if (all || body.purpose === "blood_matching") subject.donor.available = false;
+      if (all || body.purpose === "notifications") subject.donor.phone = null;
+      if (all || body.purpose === "hospital_sharing") subject.donor.lga = null;
+    }
+    audit(db, { kind: "consent_withdrawn", identifierHash: subject.hash, outcome: `withdrew:${result.withdrawn}` });
+    save(db);
+    return { ok: true, ...result, stillHeld: [...consent.grantedPurposes(db.consent, subject.hash)] };
+  },
+
+  /**
+   * Erasure. Blood-safety and haemovigilance records have a separate retention
+   * justification, so identity is severed rather than the history destroyed:
+   * the transfusion event stays, the person who did it does not.
+   */
+  "POST /api/rights/erase": async (req) => {
+    const r = await resolveSubject(req);
+    if (!r.ok) return r.error;
+    const { db, subject } = r;
+    const hash = subject.hash;
+    const donorId = subject.donor?.id;
+
+    let retainedEvents = 0;
+    db.requests.forEach((r) => {
+      (r.responses || []).forEach((resp) => {
+        if (resp.donorId === donorId) {
+          // Keep the count and the event, drop the person.
+          resp.donorId = "erased";
+          resp.donorName = "Withdrawn donor";
+          resp.phoneWithheld = true;
+          retainedEvents += 1;
+        }
+      });
+      if (r.patientNinHash === hash) {
+        r.patientNinHash = "erased";
+        r.patientName = "Withdrawn patient";
+        r.identityErased = true;
+        retainedEvents += 1;
+      }
+    });
+
+    const removedDonor = !!subject.donor;
+    db.donors = db.donors.filter((d) => d.ninHash !== hash);
+    db.consent = (db.consent || []).filter((r) => r.subjectId !== hash);
+    db.audit = (db.audit || []).filter((a) => a.identifierHash !== hash);
+    db.notifications = (db.notifications || [])
+      .filter((n) => n.donorId !== donorId)
+      .map((n) => (n.donorId ? { ...n, donorId: null, to: null } : n));
+
+    audit(db, { kind: "erasure", outcome: "identity_severed", retainedEvents });
+    save(db);
+    return {
+      ok: true,
+      erased: { donorRecord: removedDonor, consent: true, notifications: true, audit: true },
+      retained: {
+        transfusionEvents: retainedEvents,
+        why: "Blood safety and haemovigilance records are kept with the identity link severed, not destroyed.",
+      },
+    };
+  },
+
+  "GET /api/consent/purposes": async () => consent.PURPOSES,
 
   "GET /api/verify/config": async () => {
     const cfg = verify.config();
@@ -603,6 +749,18 @@ const routes = {
       return fail(400, "That NIN was not the one you verified. Check it again.", "nin");
     }
 
+    // Consent has to exist for each purpose before a donor record is created,
+    // otherwise the record has no lawful basis to stand on.
+    const given = Array.isArray(body.consent) ? body.consent : [];
+    const missingConsent = consent.REQUIRED_FOR_DONOR.filter((p) => !given.includes(p));
+    if (missingConsent.length) {
+      return fail(
+        400,
+        `Consent is required for: ${missingConsent.map((m) => consent.PURPOSES[m]).join("; ")}.`,
+        "consent"
+      );
+    }
+
     const ninError = validateNin(body.nin);
     if (ninError) return fail(400, ninError, "nin");
     const typeError = validateBloodType(body.bloodType);
@@ -657,6 +815,18 @@ const routes = {
       createdAt: new Date().toISOString(),
     };
     db.donors.push(donor);
+    // One ledger row per purpose, so a withdrawal can be surgical.
+    given.forEach((purpose) => {
+      if (!consent.PURPOSES[purpose]) return;
+      consent.grant(db, {
+        subjectType: "donor",
+        subjectId: hashNin(ninDigits),
+        purpose,
+        method: "registration_form",
+        ip: req.socket.remoteAddress,
+        userAgent: req.headers["user-agent"] || null,
+      });
+    });
     audit(db, { kind: "donor_registered", identifierHash: donor.ninHash, reference: ticket.reference, outcome: "registered" });
     await notify.send({ db, to: donor.phone, kind: "donorRegistered", data: donor, donorId: donor.id });
     save(db);
@@ -788,6 +958,22 @@ const routes = {
 
   "GET /api/hospitals": async () => load().hospitals.filter((h) => h.status === "verified").map(publicHospital),
 };
+
+/**
+ * Resolve who a rights request is about. A fresh verification ticket is
+ * required, so a rights request cannot be used as a lookup oracle.
+ */
+async function resolveSubject(req) {
+  const body = await readBody(req);
+  const db = load();
+  const identifier = String(body.nin || body.vnin || "").replace(/\D/g, "");
+  const ticket = verify.readTicket(body.ticket);
+  if (!ticket || ticket.kind !== "identity" || !identifier || hashNin(identifier) !== ticket.identifierHash) {
+    return { ok: false, error: fail(403, "Verify your NIN first so we know the request is really from you.", "nin") };
+  }
+  const hash = hashNin(identifier);
+  return { ok: true, db, identifier, hash, subject: { donor: db.donors.find((d) => d.ninHash === hash) || null, hash } };
+}
 
 function fail(status, message, field) {
   return { __status: status, error: message, field };
@@ -922,8 +1108,14 @@ function serveStatic(req, res, pathname) {
  * always sees a complete document.
  */
 let writeQueue = Promise.resolve();
-function serialise(fn) {
-  const run = writeQueue.then(fn);
+function serialise(fn, timeoutMs = Number(process.env.PULSIVE_WRITE_TIMEOUT_MS || 30000)) {
+  const guard = new Promise((_, reject) => {
+    const t = setTimeout(() => reject(new Error("Write timed out.")), timeoutMs);
+    if (t.unref) t.unref();
+  });
+  const run = writeQueue.then(() => Promise.race([fn(), guard]));
+  // The queue advances whatever happens, so a rejected handler can never
+  // strand the requests behind it.
   writeQueue = run.then(
     () => {},
     () => {}

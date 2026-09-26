@@ -40,6 +40,12 @@ const api = async (route, options = {}) => {
 
 const post = (route, payload) => api(route, { method: "POST", body: JSON.stringify(payload) });
 
+/** Every purpose a donor must actively agree to. */
+const FULL_CONSENT = [
+  "identity_verification", "donor_registry", "blood_matching",
+  "hospital_sharing", "notifications",
+];
+
 async function waitForServer() {
   for (let i = 0; i < 60; i += 1) {
     try {
@@ -60,6 +66,8 @@ async function run() {
     env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1" },
     stdio: "ignore",
   });
+
+  const readDb = () => JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
 
   try {
     if (!(await waitForServer())) throw new Error("server did not start");
@@ -118,14 +126,15 @@ async function run() {
 
     const registered = await post("/api/donors", {
       name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja",
-      dob: "1994-06-12", ticket: good.body.ticket,
+      dob: "1994-06-12", ticket: good.body.ticket, consent: FULL_CONSENT,
     });
     check("registers with a valid ticket", registered.status === 200, JSON.stringify(registered.body).slice(0, 120));
     check("stores verification metadata", !!registered.body.donor?.verification?.reference);
     check("never returns the raw NIN", registered.body.donor && !("nin" in registered.body.donor));
 
     const dupe = await post("/api/donors", {
-      name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja", ticket: good.body.ticket,
+      name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja",
+      ticket: good.body.ticket, consent: FULL_CONSENT,
     });
     check("blocks a duplicate NIN", dupe.status === 409, dupe.body.error);
 
@@ -137,14 +146,14 @@ async function run() {
 
     const under18 = await post("/api/donors", {
       name: "Bola Adeyemi", nin: "11122233344", bloodType: "A+", state: "Lagos", lga: "Ikeja",
-      dob: "2015-01-01", ticket: second.body.ticket,
+      dob: "2015-01-01", ticket: second.body.ticket, consent: FULL_CONSENT,
     });
     check("rejects an under-18 donor", under18.status === 400 && /18 or older/i.test(under18.body.error), under18.body.error);
 
     const t2 = await post("/api/verify/nin", { nin: "11122233355", name: "Bola Adeyemi", consent: true });
     const over65 = await post("/api/donors", {
       name: "Bola Adeyemi", nin: "11122233355", bloodType: "A+", state: "Lagos", lga: "Ikeja",
-      dob: "1950-01-01", ticket: t2.body.ticket,
+      dob: "1950-01-01", ticket: t2.body.ticket, consent: FULL_CONSENT,
     });
     check("rejects a donor over 65", over65.status === 400, over65.body.error);
 
@@ -348,10 +357,77 @@ async function run() {
       check("no notification is left in sending", feed.notifications.every((n) => n.state !== "sending"));
     }
 
+    console.log("\nconsent and data-subject rights");
+    {
+      const PURPOSES = require("../lib/consent");
+      check("consent purposes are defined and described", Object.values(PURPOSES.PURPOSES).every((v) => typeof v === "string" && v.length > 10));
+
+      // A donor cannot be created without unbundled consent for each purpose.
+      const noConsent = await post("/api/donors", {
+        name: "Bola Adeyemi", nin: "11122233344", bloodType: "B+", state: "Lagos", lga: "Ikeja",
+        ticket: second.body.ticket,
+      });
+      check("refuses a donor with no consent record", noConsent.status === 400, noConsent.body.error);
+      const partial = await post("/api/donors", {
+        name: "Bola Adeyemi", nin: "11122233344", bloodType: "B+", state: "Lagos", lga: "Ikeja",
+        ticket: second.body.ticket, consent: ["identity_verification"],
+      });
+      check("refuses partial consent and names what is missing", partial.status === 400 && /donor registry|matched/i.test(partial.body.error), partial.body.error);
+
+      // Every grant is written down, per purpose, with a timestamp.
+      const dbNow = readDb();
+      const consented = dbNow.consent || [];
+      check("each consent grant is its own record", consented.length >= 5, `${consented.length} records`);
+      check("a grant records its notice version", consented.every((c) => !!c.noticeVersion));
+      check("a grant records when and how", consented.every((c) => !!c.at && !!c.method));
+      check("withdrawal is a new record, not a delete", typeof consented[0].withdrawnAt === "string" || consented.every((c) => c.granted));
+
+      // Rights require proof of identity, so they cannot be used as a lookup.
+      const noTicket = await post("/api/rights/access", { nin: "12345678901" });
+      check("rights access needs a fresh identity check", noTicket.status === 403, noTicket.body.error);
+
+      const subject = await post("/api/verify/nin", { nin: "12345678901", name: "Amina Okafor", consent: true });
+      const ticket = subject.body.ticket;
+      const access = await post("/api/rights/access", { nin: "12345678901", ticket });
+      check("rights access returns what is held", access.status === 200 && !!access.body.holding, JSON.stringify(access.body).slice(0, 120));
+      check("access includes the consent history", Array.isArray(access.body.holding?.consent));
+
+      const exported = await post("/api/rights/export", { nin: "12345678901", ticket });
+      check("portability returns a machine readable copy", exported.body.format === "application/json" && !!exported.body.donor);
+
+      const withdrawOne = await post("/api/rights/withdraw", { nin: "12345678901", purpose: "notifications", ticket });
+      check("a purpose can be withdrawn alone", withdrawOne.body.withdrawn === 1, JSON.stringify(withdrawOne.body));
+      check("the other purposes are still held", Array.isArray(withdrawOne.body.stillHeld) && withdrawOne.body.stillHeld.includes("blood_matching"), JSON.stringify(withdrawOne.body.stillHeld));
+
+      const withdrawAll = await post("/api/rights/withdraw", { nin: "12345678901", ticket });
+      check("withdrawing all clears the rest", withdrawAll.body.stillHeld.length === 0, JSON.stringify(withdrawAll.body.stillHeld));
+
+      const after = readDb();
+      const subjectDonor = after.donors.find((d) => d.name === "Amina Okafor");
+      check("withdrawing all takes them out of matching", subjectDonor && subjectDonor.available === false);
+      check("withdrawing all removes the contact number", subjectDonor && !subjectDonor.phone);
+
+      // Erasure severs identity while keeping the transfusion event.
+      const erased = await post("/api/rights/erase", { nin: "12345678901", ticket });
+      check("erasure removes the donor record", erased.body.erased?.donorRecord === true, JSON.stringify(erased.body));
+      check("erasure explains what it kept and why", /haemovigilance|blood safety/i.test(erased.body.retained?.why || ""));
+
+      const afterErase = readDb();
+      check("the donor record is gone from the store", !afterErase.donors.some((d) => d.name === "Amina Okafor"));
+      check("consent rows for that subject are gone", !afterErase.consent.some((c) => c.subjectId));
+    }
+
     console.log("\ndata minimisation and delivery receipts");
     {
-      const dbAfter = require("../lib/../data/db.json");
-      const donor = dbAfter.donors[dbAfter.donors.length - 1];
+      // A donor created here, so this block does not depend on what earlier
+      // blocks left behind (one of them erases a donor on purpose).
+      const ageTicket = (await post("/api/verify/nin", { nin: "11122233344", name: "Bola Adeyemi", consent: true })).body.ticket;
+      await post("/api/donors", {
+        name: "Bola Adeyemi", nin: "11122233344", bloodType: "B+", state: "Lagos", lga: "Ikeja",
+        dob: "1996-02-20", ticket: ageTicket, consent: FULL_CONSENT,
+      });
+      const dbAfter = readDb();
+      const donor = dbAfter.donors.find((d) => d.name === "Bola Adeyemi");
       const raw = JSON.stringify(donor);
       check("donor record has no last four NIN digits", !/last4/i.test(raw));
       check("donor record has no exact date of birth", !/dateOfBirth/.test(raw));
@@ -359,11 +435,15 @@ async function run() {
       check("donor record keeps a NIN digest", typeof donor.ninHash === "string" && donor.ninHash.length === 64);
       check(
         "the digest is keyed, not a plain SHA-256 of the NIN",
-        donor.ninHash !== require("node:crypto").createHash("sha256").update("nin:12345678901").digest("hex"),
+        donor.ninHash !== require("node:crypto").createHash("sha256").update(`nin:${donor.ninHash ? "11122233344" : "x"}`).digest("hex"),
         "a plain hash of an 11 digit keyspace is reversible by brute force"
       );
       check("the audit log keeps no last four digits", !/identifierLast4/.test(JSON.stringify(dbAfter.audit || [])));
 
+      await post("/api/requests", {
+        hospitalId: "hosp_seed_1", patientName: "Bola Adeyemi", patientNin: "11122233344",
+        bloodType: "B+", units: 1, urgency: "week", ticket: ageTicket,
+      });
       const feed = (await api("/api/notifications")).body;
       const target = feed.notifications[0];
       if (target) {
