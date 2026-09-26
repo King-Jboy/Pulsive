@@ -439,3 +439,23 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 }
 .demo-banner[hidden] { display: none; }
 .demo-banner strong { font-family: var(--display); }
+
+/* ------------------------------------------------------------- legal --- */
+.legal { max-width: 760px; }
+.legal h1 { font-size: clamp(34px, 6vw, 46px); letter-spacing: -0.02em; margin: 0 0 16px; }
+.legal .lede { font-size: 19px; color: var(--ink-soft); max-width: 56ch; margin: 0 0 32px; }
+.legal h2 { font-size: 22px; margin: 40px 0 12px; letter-spacing: -0.01em; }
+.legal p { margin: 0 0 14px; }
+.legal ul { margin: 0 0 18px; padding-left: 20px; }
+.legal li { margin-bottom: 8px; }
+.legal strong { font-weight: 600; }
+.legal-alert {
+  border: 1.5px solid #e0a33c;
+  background: #fdf3e3;
+  color: #7a4c0d;
+  border-radius: var(--radius-input);
+  padding: 18px 20px;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.legal-alert strong { display: block; margin-bottom: 4px; font-family: var(--display); }

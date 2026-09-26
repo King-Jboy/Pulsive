@@ -417,6 +417,43 @@ async function run() {
       check("consent rows for that subject are gone", !afterErase.consent.some((c) => c.subjectId));
     }
 
+    console.log("\nprivacy notice");
+    {
+      const fsx = require("node:fs");
+      const pathx = require("node:path");
+      const publicDir = pathx.join(__dirname, "..", "public");
+      const notice = fsx.readFileSync(pathx.join(publicDir, "privacy.html"), "utf8");
+      const text = notice.toLowerCase();
+
+      // The seven things NDPA s.27(1) requires a notice to contain.
+      const required = {
+        "controller identity and contact": "operated by",
+        "lawful basis and purposes": "consent",
+        "recipients or categories": "who else sees it",
+        "data subject rights": "your rights",
+        "retention period": "how long we keep it",
+        "right to complain to the NDPC": "data protection commission",
+        "automated decision making and profiling": "automated means",
+      };
+      for (const [label, needle] of Object.entries(required)) {
+        check(`notice states the ${label}`, text.includes(needle), `missing: ${needle}`);
+      }
+
+      check("notice covers children", text.includes("children"));
+      check("notice says whether cookies are used", text.includes("no cookies") || text.includes("cookies"));
+      check("notice names the law it follows", text.includes("data protection act 2023"));
+
+      // Anything the founder must supply has to be impossible to miss.
+      const placeholders = (notice.match(/REQUIRED BEFORE LAUNCH/g) || []).length;
+      check("unfinished items are marked for the founder", placeholders > 0, `${placeholders} marked`);
+      console.log(`       ${placeholders} items still need real details from the founder`);
+
+      // Every page must reach the notice.
+      const pages = fsx.readdirSync(publicDir).filter((f) => f.endsWith(".html"));
+      const missing = pages.filter((f) => !fsx.readFileSync(pathx.join(publicDir, f), "utf8").includes('href="/privacy.html"'));
+      check("every page links to the notice", missing.length === 0, `missing on: ${missing.join(", ")}`);
+    }
+
     console.log("\nescalation ladder");
     {
       const esc = require("../lib/escalate");

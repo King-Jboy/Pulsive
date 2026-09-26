@@ -20,6 +20,21 @@ No dependencies, no build step. Node 18+.
 | `/hospital.html` | Hospital registration (license ID) |
 | `/request.html` | Post a blood request for a patient |
 | `/requests.html` | Browse open requests, pledge as a donor |
+| `/privacy.html` | Privacy notice, written to the NDPA's required contents |
+
+### The privacy notice is not finished
+
+`public/privacy.html` covers all seven items NDPA s.27(1) requires, but **10 bracketed
+items still need your real details** before you open sign-ups: company name, RC
+number, contact email, DPO, hosting provider and country, transfer mechanism, and
+the retention period.
+
+```bash
+grep -c "REQUIRED BEFORE LAUNCH" public/privacy.html   # must be 0 before launch
+```
+
+The test suite fails if the notice loses a required section or a page stops
+linking to it.
 
 ## Identification
 
