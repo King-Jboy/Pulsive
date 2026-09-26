@@ -107,6 +107,16 @@
   </form>
 </main>
 
+<div class="clinical-boundary">
+  <div class="wrap">
+    <strong>Pulsive coordinates donors. It does not make medical decisions.</strong>
+    Donor screening, eligibility, blood group matching and the donation itself are carried
+    out only by licensed Blood Establishments and registered health practitioners. Pulsive is
+    a notification and coordination service, not a medical device, and it never determines
+    whether a person is fit to donate.
+  </div>
+</div>
+
 <footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>NIN data is hashed at rest and never shared with third parties</span><span>&copy; 2026 Pulsive Health</span></div></footer>
 
 <script src="/app.js?v=muhmdgr8"></script>
@@ -168,7 +178,7 @@
       Pulsive.store.set("pulsive.donor", result.donor);
       const n = document.querySelector("[data-notice]");
       const v = result.donor.verification;
-      n.textContent = `Identity confirmed via ${v ? v.provider : "our partner"} (NIN ending ${result.donor.ninLast4}). ${result.openRequestsMatching} open request(s) match your type.`;
+      n.textContent = `Identity confirmed via ${v ? v.provider : "our partner"}. We keep no copy of your NIN. ${result.openRequestsMatching} open request(s) match your type.`;
       document.getElementById("donorForm").querySelectorAll(".field, .checkbox, .verify-block, .tabs, button").forEach((el) => { el.style.display = "none"; });
       const next = document.createElement("a");
       next.className = "btn btn-primary btn-block";

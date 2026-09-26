@@ -348,6 +348,35 @@ async function run() {
       check("no notification is left in sending", feed.notifications.every((n) => n.state !== "sending"));
     }
 
+    console.log("\ndata minimisation and delivery receipts");
+    {
+      const dbAfter = require("../lib/../data/db.json");
+      const donor = dbAfter.donors[dbAfter.donors.length - 1];
+      const raw = JSON.stringify(donor);
+      check("donor record has no last four NIN digits", !/last4/i.test(raw));
+      check("donor record has no exact date of birth", !/dateOfBirth/.test(raw));
+      check("donor record stores an age band", typeof donor.ageBand === "string", donor.ageBand);
+      check("donor record keeps a NIN digest", typeof donor.ninHash === "string" && donor.ninHash.length === 64);
+      check(
+        "the digest is keyed, not a plain SHA-256 of the NIN",
+        donor.ninHash !== require("node:crypto").createHash("sha256").update("nin:12345678901").digest("hex"),
+        "a plain hash of an 11 digit keyspace is reversible by brute force"
+      );
+      check("the audit log keeps no last four digits", !/identifierLast4/.test(JSON.stringify(dbAfter.audit || [])));
+
+      const feed = (await api("/api/notifications")).body;
+      const target = feed.notifications[0];
+      if (target) {
+        const ok = await post("/api/notifications/dlr", { messageId: target.providerId, status: "Success" });
+        check("matches a delivery receipt to its notification", ok.body.matched === true, JSON.stringify(ok.body));
+        const bad = await post("/api/notifications/dlr", { messageId: "not-a-real-id", status: "Success" });
+        check("ignores an unknown delivery receipt", bad.body.matched === false);
+        const after = (await api("/api/notifications")).body;
+        const updated = after.notifications.find((n) => n.id === target.id);
+        check("a receipt updates the delivery state", ["delivered", "failed"].includes(updated.state), updated.state);
+      }
+    }
+
     console.log("\naudit trail");
     const audit = await api("/api/verify/audit");
     check("records verification attempts", audit.body.count > 0, String(audit.body.count));

@@ -266,6 +266,18 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 .check.bad .mark-sm { color: var(--crimson); }
 .check.skip { opacity: 0.6; }
 
+/* Pulsive is a coordination layer, never a clinical one. The research on the
+   National Blood Service Commission Act made this the single most effective
+   risk mitigation available, so it is stated plainly rather than buried. */
+.clinical-boundary {
+  border-top: 1px solid var(--sand);
+  background: #f6f2ee;
+  padding: 28px 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.clinical-boundary strong { color: var(--ink); font-family: var(--display); }
+
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .page-title { font-family: var(--display); font-size: 40px; letter-spacing: -0.01em; margin: 0 0 8px; }
 

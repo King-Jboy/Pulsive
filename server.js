@@ -39,6 +39,25 @@ const LGAS = (() => {
 
 const NIGERIAN_STATES = LGAS[Object.keys(LGAS)[0]] ? Object.keys(LGAS) : FALLBACK_STATES;
 
+/* ------------------------------------------------------------ rate limit --- */
+
+const WINDOW_MS = 60 * 60 * 1000;
+const publicWrites = new Map();
+
+/** Coarse per-address limit on public writes, to stop scripted abuse. */
+function publicWriteLimit(req, url, max = Number(process.env.PULSIVE_WRITE_LIMIT || 30)) {
+  const ip = (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+  const key = `${ip}:${url.pathname}`;
+  const now = Date.now();
+  const hits = (publicWrites.get(key) || []).filter((t) => now - t < WINDOW_MS);
+  if (hits.length >= max) {
+    return { allowed: false, retryAfterMs: WINDOW_MS - (now - hits[0]) };
+  }
+  hits.push(now);
+  publicWrites.set(key, hits);
+  return { allowed: true };
+}
+
 /* ------------------------------------------------------------------ db --- */
 
 function seed() {
@@ -53,7 +72,6 @@ function seed() {
         lga: "Ibadan North",
         phone: "+2348030000001",
         ninHash: hashNin("00000000001"),
-        ninLast4: "0001",
         ninVerified: true,
         verification: { provider: "seed", reference: "SEED-0001", verifiedAt: "2026-08-02T09:10:00.000Z", verdict: "match" },
         available: true,
@@ -68,7 +86,6 @@ function seed() {
         lga: "Ikeja",
         phone: "+2348030000002",
         ninHash: hashNin("00000000002"),
-        ninLast4: "0002",
         ninVerified: true,
         verification: { provider: "seed", reference: "SEED-0002", verifiedAt: "2026-08-19T14:38:00.000Z", verdict: "match" },
         available: true,
@@ -117,7 +134,6 @@ function seed() {
         hospitalName: "University College Hospital",
         patientName: "Chukwuemeka Eze",
         patientNinHash: hashNin("00000000099"),
-        patientNinLast4: "0099",
         bloodType: "O+",
         units: 4,
         unitsFulfilled: 1,
@@ -158,8 +174,28 @@ function audit(db, entry) {
 
 /* ------------------------------------------------------------ validation --- */
 
+/**
+ * NINs are never stored raw, and a plain SHA-256 is not enough either: the key
+ * space is 11 digits, so anyone holding the digest can recover the number by
+ * brute force. A keyed HMAC cannot be reversed without PULSIVE_PEPPER, which
+ * never leaves the server. Set PULSIVE_PEPPER to a long random secret and keep
+ * it stable - changing it means re-deriving every digest.
+ */
+const NIN_PEPPER = process.env.PULSIVE_PEPPER || verify.CONFIG.ticketSecret;
 function hashNin(nin) {
-  return crypto.createHash("sha256").update(`nin:${nin}`).digest("hex");
+  return crypto.createHmac("sha256", NIN_PEPPER).update(`nin:${nin}`).digest("hex");
+}
+
+/** Age band rather than an exact date of birth: the only thing we need it for. */
+function ageBand(dob) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dob || ""))) return null;
+  const age = ageFrom(dob);
+  if (age === null || age < 0) return null;
+  if (age < 25) return "18-24";
+  if (age < 35) return "25-34";
+  if (age < 45) return "35-44";
+  if (age < 55) return "45-54";
+  return "55+";
 }
 
 function hashLicense(id) {
@@ -289,6 +325,27 @@ const routes = {
     return { transport: notify.config(), counts, total: list.length, notifications: list.slice(0, 100) };
   },
 
+  /**
+   * Delivery receipts. Nigerian networks filter rather than reject, so a send
+   * that never arrives reports success. This is the only way to tell an
+   * emergency alert apart from a message that vanished, so it updates the row
+   * the fan-out created.
+   */
+  "POST /api/notifications/dlr": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const id = body.messageId || body.message_id || body.id;
+    const status = String(body.status || body.deliveryStatus || "").toLowerCase();
+    const row = (db.notifications || []).find((n) => n.providerId && n.providerId === String(id));
+    if (!row) return { matched: false, reason: "No notification with that message id." };
+    row.state = /success|deliver/.test(status) ? "delivered" : /fail|reject|expire/.test(status) ? "failed" : row.state;
+    row.reportedAt = new Date().toISOString();
+    row.networkStatus = status;
+    audit(db, { kind: "delivery_receipt", outcome: row.state, reference: row.providerId });
+    save(db);
+    return { matched: true, id: row.id, state: row.state };
+  },
+
   "GET /api/verify/config": async () => {
     const cfg = verify.config();
     return {
@@ -326,7 +383,6 @@ const routes = {
     const record = {
       kind: "identity",
       identifierHash: hashNin(identifier),
-      identifierLast4: identifier.replace(/\D/g, "").slice(-4),
       provider: result.provider || verify.CONFIG.identityProvider,
       reference: result.reference || null,
       outcome: result.ok ? result.verdict : "failed",
@@ -430,11 +486,9 @@ const routes = {
     const db = load();
     const bloodType = url.searchParams.get("bloodType");
     const state = url.searchParams.get("state");
-    const donorNinLast4 = url.searchParams.get("ninLast4");
     let list = db.requests.filter((r) => r.status === "open");
     if (bloodType) list = list.filter((r) => r.bloodType === bloodType);
     if (state) list = list.filter((r) => r.state === state);
-    if (donorNinLast4) list = list.filter((r) => r.patientNinLast4 !== donorNinLast4);
     list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return list.map(publicRequest);
   },
@@ -489,7 +543,6 @@ const routes = {
       hospitalName: hospital.name,
       patientName: String(body.patientName).trim(),
       patientNinHash: patientHash,
-      patientNinLast4: body.patientNin.replace(/\D/g, "").slice(-4),
       patientVerified: true,
       patientVerification: patientIsDonor
         ? { provider: "pulsive-account", reference: "donor-account" }
@@ -580,12 +633,12 @@ const routes = {
       bloodType: body.bloodType,
       state: body.state,
       lga: String(body.lga || "").trim(),
-      dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(body.dob || "") ? body.dob : null,
-      age: body.dob ? ageFrom(body.dob) : null,
+      ageBand: body.dob ? ageBand(body.dob) : null,
       phone: verify.parseNigerianPhone(phoneInput).e164 || null,
       phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
+      // Deliberately no last-4 digits and no raw NIN: both are re-identification
+      // vectors with no verification value.
       ninHash: hashNin(ninDigits),
-      ninLast4: ninDigits.slice(-4),
       ninVerified: true,
       verification: {
         provider: ticket.provider || verify.CONFIG.identityProvider,
@@ -760,11 +813,9 @@ function publicDonor(d) {
     bloodType: d.bloodType,
     state: d.state,
     lga: d.lga,
-    dateOfBirth: d.dateOfBirth || null,
-    age: d.age ?? null,
+    ageBand: d.ageBand || null,
     phone: d.phone || "",
     phoneOperator: d.phoneOperator || null,
-    ninLast4: d.ninLast4,
     ninVerified: d.ninVerified,
     verification: d.verification || null,
     location: d.location || null,
@@ -864,15 +915,63 @@ function serveStatic(req, res, pathname) {
 
 /* -------------------------------------------------------------- server --- */
 
+/**
+ * The store is a single JSON file, so two concurrent read-modify-write cycles
+ * would silently drop one of them. Every non-GET request therefore runs through
+ * one queue. Reads stay concurrent: the file is written whole, so a reader
+ * always sees a complete document.
+ */
+let writeQueue = Promise.resolve();
+function serialise(fn) {
+  const run = writeQueue.then(fn);
+  writeQueue = run.then(
+    () => {},
+    () => {}
+  );
+  return run;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const key = `${req.method} ${url.pathname}`;
 
+  // Baseline hardening. The CSP is tight because nothing here loads third-party
+  // scripts; the only external origin is Google Fonts, which is why style-src
+  // and font-src allow it.
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+  ].join("; "));
+
   if (url.pathname.startsWith("/api/")) {
     const handler = routes[key];
     if (!handler) return json(res, 404, { error: "Unknown endpoint." });
+
+    // Spam guard for public writes. Identity checks have their own per-ID limit
+    // because each one costs money upstream.
+    if (req.method !== "GET" && !url.pathname.startsWith("/api/verify/")) {
+      const limit = publicWriteLimit(req, url);
+      if (!limit.allowed) {
+        return json(res, 429, {
+          error: "Too many requests from this connection. Please slow down.",
+          retryAfterSeconds: Math.ceil(limit.retryAfterMs / 1000),
+        });
+      }
+    }
+
     try {
-      const result = await handler(req, res, url);
+      const run = () => handler(req, res, url);
+      const result = req.method === "GET" ? await run() : await serialise(run);
       if (result && result.__status) {
         const { __status, ...body } = result;
         return json(res, __status, body);

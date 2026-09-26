@@ -188,6 +188,30 @@ the message inline under the right input.
 Stored in `data/db.json` (gitignored, seeded on first run). Swap the `load()` / `save()`
 pair in `server.js` for a real database when you outgrow it.
 
+## Before you launch publicly
+
+Research into Nigerian law surfaced blockers that no amount of code fixes. Work
+through these with a Nigerian lawyer before opening sign-ups.
+
+| Blocker | Why it matters | Where to start |
+|---|---|---|
+| **NIMC and raw NIN storage** | NIMC states storing or verifying a raw 11-digit NIN is illegal and that it disables API access for entities that do. vNIN is the sanctioned path, but it expires in 72 hours, is single use, and is welded to one relying party, so it cannot key a permanent donor record. | Get a **written position from NIMC** before launch. |
+| **"Arranges to bleed"** | National Blood Service Commission Act 2021 s.18(1) makes it an offence to collect or **arrange to bleed** a donor without a registered practitioner supervising. Minimum ₦500,000 or 6 months, and **personally against directors**. | Get a **written NBSA no-objection** or a criminal-law opinion. This is why Pulsive notifies and coordinates but never schedules or transports a donor. |
+| **NDPC registration** | You are almost certainly a Data Controller of Major Importance on the health limb, regardless of user count. ₦10,000 to ₦250,000 depending on tier, and a named DPO is required. | https://services.ndpc.gov.ng/ |
+| **SMS Sender ID approval** | There is **no DLT portal in Nigeria** (that is India's TRAI system). The gate is a per-telco alphanumeric Sender ID, and the DND/transactional route takes **4-6 weeks** to approve. It is the only route that reaches numbers on the national do-not-disturb registry and the only one exempt from MTN's 8pm-8am blackout. | Start with two aggregators in parallel, today. |
+| **Hospital licensing** | NBSA requires blood-handling facilities to register and be licensed on the NBMS. Do not onboard an unlicensed hospital. | https://nbms.gov.ng/ |
+
+Why the code is shaped the way it is:
+
+- The NIN digest is a **keyed HMAC**, not a plain SHA-256. Eleven digits is a
+  small enough key space that a plain hash is reversible by brute force; a
+  pepper held only in `PULSIVE_PEPPER` is not.
+- No last-four digits, no exact date of birth, no raw coordinates are retained.
+  Age is stored as a band; location resolves to state and LGA.
+- The site states plainly that Pulsive is a coordination layer and never makes
+  medical determinations. That single sentence is the best available mitigation
+  on both the NBSA and the NAFDAC software-as-a-medical-device questions.
+
 ## Tests
 
 ```bash
