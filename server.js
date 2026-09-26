@@ -185,11 +185,11 @@ function validateLicenseId(raw) {
   return null;
 }
 
+/** Returns an error string, or null when the number is a valid Nigerian mobile. */
 function validatePhone(raw) {
-  if (typeof raw !== "string") return "Phone number is required.";
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 14) return "Enter a valid Nigerian phone number.";
-  return null;
+  if (raw === undefined || raw === null || raw === "") return null; // optional
+  const result = verify.parseNigerianPhone(raw);
+  return result.ok ? null : result.reason;
 }
 
 function validateBloodType(raw) {
@@ -552,7 +552,8 @@ const routes = {
       lga: String(body.lga || "").trim(),
       dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(body.dob || "") ? body.dob : null,
       age: body.dob ? ageFrom(body.dob) : null,
-      phone: phoneInput.replace(/\s/g, ""),
+      phone: verify.parseNigerianPhone(phoneInput).e164 || null,
+      phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
       ninHash: hashNin(ninDigits),
       ninLast4: ninDigits.slice(-4),
       ninVerified: true,
@@ -661,7 +662,8 @@ const routes = {
       state: body.state,
       city: String(body.city || "").trim(),
       email: String(body.email || "").trim(),
-      phone: phoneInput.replace(/\s/g, ""),
+      phone: verify.parseNigerianPhone(phoneInput).e164 || null,
+      phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
       lat: body.location?.lat ?? null,
       lon: body.location?.lon ?? null,
       // A CAC hit with a matching name and an active licence goes live; anything
@@ -716,7 +718,8 @@ function publicDonor(d) {
     lga: d.lga,
     dateOfBirth: d.dateOfBirth || null,
     age: d.age ?? null,
-    phone: d.phone ? d.phone.replace(/(\d{3})(?=\d)/g, "$1 ") : "",
+    phone: d.phone || "",
+    phoneOperator: d.phoneOperator || null,
     ninLast4: d.ninLast4,
     ninVerified: d.ninVerified,
     verification: d.verification || null,
@@ -737,7 +740,7 @@ function publicHospital(h) {
     lat: h.lat ?? null,
     lon: h.lon ?? null,
     email: h.email,
-    phone: h.phone,
+    phone: h.phone || "",
     status: h.status,
     verification: h.verification || null,
   };

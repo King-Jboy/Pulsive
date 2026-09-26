@@ -57,7 +57,7 @@ async function run() {
   if (fs.existsSync(DATA_FILE)) fs.unlinkSync(DATA_FILE);
 
   const server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200" },
+    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1" },
     stdio: "ignore",
   });
 
@@ -147,6 +147,29 @@ async function run() {
       dob: "1950-01-01", ticket: t2.body.ticket,
     });
     check("rejects a donor over 65", over65.status === 400, over65.body.error);
+
+    console.log("\nphone validation (Nigerian numbering plan)");
+    const { parseNigerianPhone } = require("../lib/verify");
+    const phoneChecks = [
+      ["08031234567", true, "MTN"],
+      ["+2348031234567", true, "MTN"],
+      ["08171234567", true, "9mobile"],
+      ["09081234567", true, "9mobile"],
+      ["08111234567", true, "Glo"],
+      ["07011111111", true, "Airtel"],
+      ["08001234567", false, null],
+      ["0803123456", false, null],
+      ["+234803123456", false, null],
+      ["1234567890", false, null],
+    ];
+    for (const [value, shouldPass, operator] of phoneChecks) {
+      const r = parseNigerianPhone(value);
+      check(
+        `phone ${value} ${shouldPass ? "accepted" : "rejected"}`,
+        r.ok === shouldPass && (shouldPass ? r.operator === operator : !!r.reason),
+        r.ok ? `accepted as ${r.e164} (${r.operator})` : r.reason
+      );
+    }
 
     console.log("\nhospital verification (CAC)");
     const cacNoTicket = await post("/api/hospitals", {
@@ -239,6 +262,45 @@ async function run() {
 
     const again = await post("/api/donors/respond", { donorId: "don_seed_1", requestId: reqId });
     check("blocks a duplicate pledge", again.status === 409, again.body.error);
+
+    console.log("\nfails closed when no provider is configured");
+    {
+      // A second instance with sample lookups switched OFF: the state a public
+      // deployment is in without a provider key. It must refuse to verify
+      // rather than pass a NIN it never actually checked.
+      const strictPort = PORT + 1;
+      const strict = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+        env: { ...process.env, PORT: String(strictPort), PULSIVE_ALLOW_MOCK: "0" },
+        stdio: "ignore",
+      });
+      try {
+        let up = false;
+        for (let i = 0; i < 60 && !up; i += 1) {
+          try { up = (await fetch(`http://127.0.0.1:${strictPort}/api/health`)).ok; }
+          catch { await new Promise((r) => setTimeout(r, 200)); }
+        }
+        const strictPost = async (route, payload) => {
+          const res = await fetch(`http://127.0.0.1:${strictPort}${route}`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+          });
+          return { status: res.status, body: await res.json().catch(() => ({})) };
+        };
+        const noKey = await strictPost("/api/verify/nin", {
+          nin: "12345678901", name: "Amina Okafor", consent: true,
+        });
+        check("refuses a NIN check with no provider key", noKey.status === 503, `${noKey.status} ${noKey.body.error}`);
+        check("issues no ticket when unconfigured", !noKey.body.ticket);
+        check("says how to fix it", /PULSIVE_ALLOW_MOCK|Going live/i.test(noKey.body.error || ""), noKey.body.error);
+
+        const noKeyCac = await strictPost("/api/verify/hospital", { rcNumber: "1261103", name: "Test Hospital" });
+        check("refuses a CAC check with no provider key", noKeyCac.status === 503);
+
+        const cfg = await (await fetch(`http://127.0.0.1:${strictPort}/api/verify/config`)).json();
+        check("config reports not live", cfg.identity.live === false && cfg.demo === true);
+      } finally {
+        strict.kill();
+      }
+    }
 
     console.log("\naudit trail");
     const audit = await api("/api/verify/audit");
