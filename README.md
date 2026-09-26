@@ -268,8 +268,20 @@ the message inline under the right input.
 
 ## Data
 
-Stored in `data/db.json` (gitignored, seeded on first run). Swap the `load()` / `save()`
-pair in `server.js` for a real database when you outgrow it.
+Stored in `data/db.json` (gitignored, seeded on first run).
+
+Writes are atomic: the file is written to a temporary name, flushed to disk, then
+renamed, and the previous good copy is kept as `db.json.bak`. A process killed
+part way through a write therefore cannot leave a half-written file, and if one
+appears anyway the server recovers from the backup, restores the primary, and
+says so in the log. Point `PULSIVE_DATA_FILE` somewhere else to run against a
+different store.
+
+For real concurrent load, swap the `load()` / `save()` pair in `server.js` for a
+database. Nothing above that layer knows how storage works.
+
+The test suite runs against a temporary store of its own, so it can never
+overwrite the data of a server you are running at the same time.
 
 ## Before you launch publicly
 

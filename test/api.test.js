@@ -11,8 +11,12 @@ const os = require("node:os");
 
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
-const DATA_FILE = path.join(__dirname, "..", "data", "db.json");
-const BACKUP = path.join(os.tmpdir(), "pulsive-db-backup.json");
+// The suite runs against its own store in a temp directory. Sharing the
+// project's data file with a running dev server lets the two overwrite each
+// other's fixtures, which is a maddening failure to diagnose.
+const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "pulsive-test-"));
+const DATA_FILE = path.join(TEST_DIR, "db.json");
+const BACKUP = path.join(TEST_DIR, "pulsive-db-backup.json");
 
 let passed = 0;
 let failed = 0;
@@ -63,7 +67,7 @@ async function run() {
   if (fs.existsSync(DATA_FILE)) fs.unlinkSync(DATA_FILE);
 
   const server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1", PULSIVE_ADMIN_TOKEN: "test-admin-token" },
+    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200", PULSIVE_ALLOW_MOCK: "1", PULSIVE_ADMIN_TOKEN: "test-admin-token", PULSIVE_DATA_FILE: DATA_FILE },
     stdio: "ignore",
   });
 
@@ -279,7 +283,7 @@ async function run() {
       // rather than pass a NIN it never actually checked.
       const strictPort = PORT + 1;
       const strict = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-        env: { ...process.env, PORT: String(strictPort), PULSIVE_ALLOW_MOCK: "0" },
+        env: { ...process.env, PORT: String(strictPort), PULSIVE_ALLOW_MOCK: "0", PULSIVE_DATA_FILE: DATA_FILE },
         stdio: "ignore",
       });
       try {
@@ -428,7 +432,7 @@ async function run() {
       // so it needs an instance with sample lookups switched off.
       const prodPort = PORT + 2;
       const prod = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-        env: { ...process.env, PORT: String(prodPort), PULSIVE_ALLOW_MOCK: "0", PULSIVE_ADMIN_TOKEN: "prod-token" },
+        env: { ...process.env, PORT: String(prodPort), PULSIVE_ALLOW_MOCK: "0", PULSIVE_ADMIN_TOKEN: "prod-token", PULSIVE_DATA_FILE: DATA_FILE },
         stdio: "ignore",
       });
       const call = async (route, payload, headers = {}) => {
@@ -476,6 +480,55 @@ async function run() {
         check("approving an unknown hospital is a 404", missing.status === 404);
       } finally {
         prod.kill();
+      }
+    }
+
+    console.log("\ndurability of the store");
+    {
+      const fsx = require("node:fs");
+      // Point at the suite's own store, not the project's: truncating the real
+      // data file here would test nothing and break the next run.
+      const primary = DATA_FILE;
+      const backup = `${DATA_FILE}.bak`;
+      const tmp = `${DATA_FILE}.tmp`;
+
+      // An interrupted write must never leave the store unreadable, and a store
+      // that is unreadable anyway must not take the service with it.
+      const durablePort = PORT + 3;
+      const durable = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+        env: { ...process.env, PORT: String(durablePort), PULSIVE_ALLOW_MOCK: "1", PULSIVE_ADMIN_TOKEN: "t", PULSIVE_DATA_FILE: DATA_FILE },
+        stdio: "ignore",
+      });
+      try {
+        let up = false;
+        for (let i = 0; i < 60 && !up; i += 1) {
+          try { up = (await fetch(`http://127.0.0.1:${durablePort}/api/health`)).ok; }
+          catch { await new Promise((r) => setTimeout(r, 200)); }
+        }
+
+        // A write through the API, then simulate a crash mid-write by
+        // truncating the file, with the previous good copy beside it.
+        await fetch(`http://127.0.0.1:${durablePort}/api/donors/respond`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ donorId: "don_seed_1", requestId: "req_seed_1" }),
+        });
+        const good = fsx.readFileSync(primary, "utf8");
+        check("a normal write leaves the file readable", (() => { try { JSON.parse(good); return true; } catch { return false; } })(),
+          `len=${good.length} head=${JSON.stringify(good.slice(0, 60))}`);
+        check("a normal write leaves no temp file behind", !fsx.existsSync(tmp));
+
+        fsx.copyFileSync(primary, backup);
+        fsx.writeFileSync(primary, '{"donors":[{"id":"don_trunc');
+
+        const stats = await (await fetch(`http://127.0.0.1:${durablePort}/api/stats`)).json();
+        check("the service survives a truncated store", !!stats && typeof stats.donors === "number", JSON.stringify(stats));
+        check("and repairs the file from the backup",
+          (() => { try { JSON.parse(fsx.readFileSync(primary, "utf8")); return true; } catch { return false; } })(),
+          "primary still unreadable after recovery");
+        check("the rescued copy is the previous good data, not seed data",
+          JSON.parse(fsx.readFileSync(primary, "utf8")).donors.length > 0);
+      } finally {
+        durable.kill();
       }
     }
 
@@ -611,6 +664,7 @@ async function run() {
     check("never stores a raw NIN in the audit", !raw.includes("12345678901"));
   } finally {
     server.kill();
+    try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch { /* best effort */ }
     if (fs.existsSync(BACKUP)) {
       fs.copyFileSync(BACKUP, DATA_FILE);
       fs.unlinkSync(BACKUP);

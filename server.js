@@ -15,7 +15,10 @@ const escalate = require("./lib/escalate");
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
-const DATA_FILE = path.join(ROOT, "data", "db.json");
+const DATA_FILE = process.env.PULSIVE_DATA_FILE
+  ? path.resolve(process.env.PULSIVE_DATA_FILE)
+  : path.join(ROOT, "data", "db.json");
+const BACKUP_FILE = `${DATA_FILE}.bak`;
 const LGA_FILE = path.join(ROOT, "data", "lgas.json");
 
 const BLOOD_TYPES = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
@@ -152,18 +155,59 @@ function seed() {
 }
 
 function load() {
-  try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-  } catch {
-    const db = seed();
-    save(db);
-    return db;
+  for (const file of [DATA_FILE, BACKUP_FILE]) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (file === BACKUP_FILE) {
+        // The primary was unreadable, so put the rescued copy back in place.
+        // Otherwise every later read re-parses the broken file, and the
+        // recovery stays invisible.
+        console.error("Pulsive: data/db.json was unreadable. Recovered from the backup.");
+        try { fs.copyFileSync(file, DATA_FILE); } catch { /* best effort */ }
+      }
+      return parsed;
+    } catch {
+      // Try the next one. A missing file on first run is normal; an unreadable
+      // one means the last write was interrupted, and the backup is the rescue.
+    }
   }
+  if (fs.existsSync(DATA_FILE)) {
+    console.error("Pulsive: data/db.json is unreadable and no usable backup was found. Starting from seed data.");
+  }
+  const db = seed();
+  save(db);
+  return db;
 }
 
+/**
+ * Write the store atomically.
+ *
+ * A plain write leaves a truncated file if the process dies part way through,
+ * and since every route reads the store, that takes the whole service down with
+ * no way back. So: write to a temporary file, flush it to disk, then rename.
+ * A rename is atomic on the same filesystem, so a reader sees either the old
+ * file or the new one, never half of either. The previous good copy is kept as
+ * a backup, which is what load() falls back to if the file is ever unreadable.
+ */
 function save(db) {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+  const tmp = `${DATA_FILE}.tmp`;
+  const body = JSON.stringify(db, null, 2);
+
+  const fd = fs.openSync(tmp, "w");
+  try {
+    fs.writeFileSync(fd, body);
+    fs.fsyncSync(fd); // the rename is only as durable as what is on the platter
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  if (fs.existsSync(DATA_FILE)) {
+    try {
+      fs.copyFileSync(DATA_FILE, BACKUP_FILE);
+    } catch { /* a missing backup must not stop the write */ }
+  }
+  fs.renameSync(tmp, DATA_FILE);
 }
 
 /** Every verification attempt is recorded: who, when, which provider, outcome.
