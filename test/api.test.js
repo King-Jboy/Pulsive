@@ -1,0 +1,269 @@
+/**
+ * Pulsive API tests. Zero dependencies: boots the server on a spare port with a
+ * throwaway data file and asserts the rules that matter.
+ *
+ *   node test/api.test.js
+ */
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+
+const PORT = 3999;
+const BASE = `http://127.0.0.1:${PORT}`;
+const DATA_FILE = path.join(__dirname, "..", "data", "db.json");
+const BACKUP = path.join(os.tmpdir(), "pulsive-db-backup.json");
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  ok   ${name}`);
+  } else {
+    failed += 1;
+    failures.push(`${name}${detail ? ` -> ${detail}` : ""}`);
+    console.log(`  FAIL ${name}${detail ? ` -> ${detail}` : ""}`);
+  }
+}
+
+const api = async (route, options = {}) => {
+  const res = await fetch(`${BASE}${route}`, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, body };
+};
+
+const post = (route, payload) => api(route, { method: "POST", body: JSON.stringify(payload) });
+
+async function waitForServer() {
+  for (let i = 0; i < 60; i += 1) {
+    try {
+      const res = await fetch(`${BASE}/api/health`);
+      if (res.ok) return true;
+    } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+async function run() {
+  if (fs.existsSync(DATA_FILE)) fs.copyFileSync(DATA_FILE, BACKUP);
+  // Start from the seed data, not whatever the dev server left behind.
+  if (fs.existsSync(DATA_FILE)) fs.unlinkSync(DATA_FILE);
+
+  const server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+    env: { ...process.env, PORT: String(PORT), PULSIVE_RATE_LIMIT: "200" },
+    stdio: "ignore",
+  });
+
+  try {
+    if (!(await waitForServer())) throw new Error("server did not start");
+
+    console.log("\nmeta and reference data");
+    const meta = await api("/api/meta");
+    check("meta lists 8 blood types", meta.body.bloodTypes?.length === 8);
+    check("meta lists 36 states + FCT", meta.body.states?.length === 37, String(meta.body.states?.length));
+    const lgas = await api("/api/lgas");
+    check("LGA dataset is populated", lgas.body.total > 700, String(lgas.body.total));
+    const lagos = await api("/api/lgas?state=Lagos");
+    check("Lagos returns its 20 LGAs", lagos.body.lgas?.length === 20, String(lagos.body.lgas?.length));
+
+    console.log("\nidentity verification");
+    const noConsent = await post("/api/verify/nin", { nin: "12345678901", name: "Amina Okafor" });
+    check("refuses without consent", noConsent.status === 400 && /consent/i.test(noConsent.body.error));
+
+    const badFormat = await post("/api/verify/nin", { nin: "123", name: "Amina Okafor", consent: true });
+    check("rejects a short NIN", badFormat.status === 400);
+
+    const good = await post("/api/verify/nin", {
+      nin: "12345678901", name: "Amina Okafor", dob: "1994-06-12", phone: "08031234567", consent: true,
+    });
+    check("verifies a known NIN", good.status === 200 && good.body.verdict === "match", JSON.stringify(good.body).slice(0, 120));
+    check("issues a ticket on match", typeof good.body.ticket === "string" && good.body.ticket.length > 20);
+
+    const typo = await post("/api/verify/nin", { nin: "12345678901", name: "Amaina Okafor", dob: "1994-06-12", consent: true });
+    check("tolerates a name typo", typo.body.verdict === "match", typo.body.checks?.[0]?.detail);
+
+    const reversed = await post("/api/verify/nin", { nin: "12345678901", name: "Okafor Amina", consent: true });
+    check("ignores name order", reversed.body.verdict === "match");
+
+    const wrongPerson = await post("/api/verify/nin", { nin: "12345678901", name: "Bola Adeyemi", consent: true });
+    check("refuses a different person", wrongPerson.status === 409 && !wrongPerson.body.ticket, `${wrongPerson.status} ${wrongPerson.body.error}`);
+
+    const second = await post("/api/verify/nin", { nin: "11122233344", name: "Bola Adeyemi", dob: "1996-02-20", consent: true });
+    check("issues a ticket for a second identity", typeof second.body.ticket === "string", second.body.error);
+
+    const unknown = await post("/api/verify/nin", { nin: "55500011122", name: "Ghost User", consent: true });
+    check("rejects an unknown NIN", unknown.status === 404);
+
+    const badVnin = await post("/api/verify/nin", { vnin: "SHORT", name: "Amina Okafor", consent: true });
+    check("rejects a malformed vNIN", badVnin.status === 400);
+
+    console.log("\ndonor registration requires a ticket");
+    const noTicket = await post("/api/donors", {
+      name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja",
+    });
+    check("blocks registration without a ticket", noTicket.status === 400 && /verify/i.test(noTicket.body.error));
+
+    const replay = await post("/api/donors", {
+      name: "Someone Else", nin: "11122233344", bloodType: "O+", state: "Lagos", lga: "Ikeja", ticket: good.body.ticket,
+    });
+    // a ticket is bound to one identity, not just to being valid
+    check("blocks a ticket replayed for another NIN", replay.status === 400, replay.body.error);
+
+    const registered = await post("/api/donors", {
+      name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja",
+      dob: "1994-06-12", ticket: good.body.ticket,
+    });
+    check("registers with a valid ticket", registered.status === 200, JSON.stringify(registered.body).slice(0, 120));
+    check("stores verification metadata", !!registered.body.donor?.verification?.reference);
+    check("never returns the raw NIN", registered.body.donor && !("nin" in registered.body.donor));
+
+    const dupe = await post("/api/donors", {
+      name: "Amina Okafor", nin: "12345678901", bloodType: "O+", state: "Lagos", lga: "Ikeja", ticket: good.body.ticket,
+    });
+    check("blocks a duplicate NIN", dupe.status === 409, dupe.body.error);
+
+    console.log("\nfield validation");
+    const wrongLga = await post("/api/donors", {
+      name: "Bola Adeyemi", nin: "11122233344", bloodType: "A+", state: "Lagos", lga: "Ibadan North", ticket: second.body.ticket,
+    });
+    check("rejects an LGA outside the state", wrongLga.status === 400, wrongLga.body.error);
+
+    const under18 = await post("/api/donors", {
+      name: "Bola Adeyemi", nin: "11122233344", bloodType: "A+", state: "Lagos", lga: "Ikeja",
+      dob: "2015-01-01", ticket: second.body.ticket,
+    });
+    check("rejects an under-18 donor", under18.status === 400 && /18 or older/i.test(under18.body.error), under18.body.error);
+
+    const t2 = await post("/api/verify/nin", { nin: "11122233355", name: "Bola Adeyemi", consent: true });
+    const over65 = await post("/api/donors", {
+      name: "Bola Adeyemi", nin: "11122233355", bloodType: "A+", state: "Lagos", lga: "Ikeja",
+      dob: "1950-01-01", ticket: t2.body.ticket,
+    });
+    check("rejects a donor over 65", over65.status === 400, over65.body.error);
+
+    console.log("\nhospital verification (CAC)");
+    const cacNoTicket = await post("/api/hospitals", {
+      name: "Pulsive Health Test Hospital", licenseId: "MOH-LAG-00999", cacNumber: "RC 1261103", state: "Lagos",
+    });
+    check("blocks hospital signup without a CAC ticket", cacNoTicket.status === 400);
+
+    const cac = await post("/api/verify/hospital", {
+      rcNumber: "1261103", name: "Pulsive Health Test Hospital", licenseId: "MOH-LAG-00999",
+    });
+    check("confirms a matching CAC record", cac.body.verdict === "verified", JSON.stringify(cac.body).slice(0, 120));
+    check("issues a hospital ticket", typeof cac.body.ticket === "string");
+
+    const cacWrongName = await post("/api/verify/hospital", {
+      rcNumber: "1261103", name: "Totally Different Clinic", licenseId: "MOH-LAG-00999",
+    });
+    check("sends a name mismatch to review", cacWrongName.body.verdict === "review" && !cacWrongName.body.ticket);
+
+    const cacUnknown = await post("/api/verify/hospital", { rcNumber: "9999999", name: "Nothing Ltd" });
+    check("rejects an unknown RC", cacUnknown.status === 404);
+
+    const badLicense = await post("/api/hospitals", {
+      name: "Pulsive Health Test Hospital", licenseId: "nope", cacNumber: "RC 1261103", state: "Lagos", ticket: cac.body.ticket,
+    });
+    check("rejects a malformed license ID", badLicense.status === 400, badLicense.body.error);
+
+    const hospital = await post("/api/hospitals", {
+      name: "Pulsive Health Test Hospital", licenseId: "MOH-LAG-00999", cacNumber: "RC 1261103",
+      state: "Lagos", city: "Ikeja", ticket: cac.body.ticket,
+    });
+    check("registers a verified hospital", hospital.status === 200 && hospital.body.hospital.status === "verified", hospital.body.message);
+
+    console.log("\nlocation verification");
+    const abroad = await post("/api/verify/location", { lat: 51.5, lon: -0.12, consent: true });
+    check("rejects a position outside Nigeria", abroad.status === 422, abroad.body.error);
+
+    const noConsentLoc = await post("/api/verify/location", { lat: 6.5244, lon: 3.3792 });
+    check("requires location consent", noConsentLoc.status === 400);
+
+    const lagosLoc = await post("/api/verify/location", { lat: 6.5244, lon: 3.3792, claimedState: "Lagos", consent: true });
+    check("resolves a Lagos position", lagosLoc.body.ok && lagosLoc.body.location.state === "Lagos", JSON.stringify(lagosLoc.body.location));
+    check("agrees with the claimed state", lagosLoc.body.stateMatches === true);
+
+    const mismatch = await post("/api/verify/location", { lat: 9.0765, lon: 7.3986, claimedState: "Lagos", consent: true });
+    check("flags a state mismatch", mismatch.body.stateMatches === false && !!mismatch.body.warning, mismatch.body.warning);
+
+    const far = await post("/api/verify/location", { lat: 6.5244, lon: 3.3792, claimedState: "Lagos", hospitalId: "hosp_seed_1", consent: true });
+    check("measures distance to a hospital", typeof far.body.distanceKm === "number" && far.body.withinReach === false, String(far.body.distanceKm));
+
+    console.log("\nblood requests");
+    const noVerify = await post("/api/requests", {
+      hospitalId: "hosp_seed_1", patientName: "Chukwuemeka Eze", patientNin: "98765432109",
+      bloodType: "O+", units: 2, urgency: "critical",
+    });
+    check("requires the patient to be verified", noVerify.status === 400 && /verify/i.test(noVerify.body.error), noVerify.body.error);
+
+    const patient = await post("/api/verify/nin", { nin: "98765432109", name: "Chukwuemeka Eze", consent: true });
+    const request = await post("/api/requests", {
+      hospitalId: "hosp_seed_1", patientName: "Chukwuemeka Eze", patientNin: "98765432109",
+      bloodType: "O+", units: 2, urgency: "critical", notes: "Emergency surgery.", ticket: patient.body.ticket,
+    });
+    check("posts a verified request", request.status === 200, JSON.stringify(request.body).slice(0, 140));
+    check("marks the patient as verified", request.body.request?.patientVerified === true);
+
+    const knownDonor = await post("/api/requests", {
+      hospitalId: "hosp_seed_1", patientName: "Amina Okafor", patientNin: "12345678901",
+      bloodType: "O+", units: 1, urgency: "week",
+    });
+    check("accepts a patient who is already a verified donor", knownDonor.status === 200, knownDonor.body.error);
+
+    const unverifiedHospital = await post("/api/requests", {
+      hospitalId: "nope", patientName: "Chukwuemeka Eze", patientNin: "98765432109",
+      bloodType: "O+", units: 1, urgency: "week", ticket: patient.body.ticket,
+    });
+    check("rejects an unknown hospital", unverifiedHospital.status === 400);
+
+    const badUnits = await post("/api/requests", {
+      hospitalId: "hosp_seed_1", patientName: "Chukwuemeka Eze", patientNin: "98765432109",
+      bloodType: "O+", units: 99, urgency: "week", ticket: patient.body.ticket,
+    });
+    check("rejects an absurd unit count", badUnits.status === 400, badUnits.body.error);
+
+    console.log("\ndonation pledges");
+    const reqId = request.body.request.id;
+    const wrongType = await post("/api/donors/respond", { donorId: "don_seed_2", requestId: reqId });
+    check("blocks a pledge with the wrong blood type", wrongType.status === 400, wrongType.body.error);
+
+    const rightType = await post("/api/donors/respond", { donorId: "don_seed_1", requestId: reqId });
+    check("accepts a matching pledge", rightType.status === 200 && rightType.body.request.unitsFulfilled === 1, JSON.stringify(rightType.body).slice(0, 120));
+
+    const again = await post("/api/donors/respond", { donorId: "don_seed_1", requestId: reqId });
+    check("blocks a duplicate pledge", again.status === 409, again.body.error);
+
+    console.log("\naudit trail");
+    const audit = await api("/api/verify/audit");
+    check("records verification attempts", audit.body.count > 0, String(audit.body.count));
+    const raw = JSON.stringify(audit.body);
+    check("never stores a raw NIN in the audit", !raw.includes("12345678901"));
+  } finally {
+    server.kill();
+    if (fs.existsSync(BACKUP)) {
+      fs.copyFileSync(BACKUP, DATA_FILE);
+      fs.unlinkSync(BACKUP);
+    } else if (fs.existsSync(DATA_FILE)) {
+      fs.unlinkSync(DATA_FILE);
+    }
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failures.length) {
+    console.log("\nFailures:");
+    failures.forEach((f) => console.log(`  - ${f}`));
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+run().catch((err) => {
+  console.error("test run crashed:", err);
+  process.exit(1);
+});

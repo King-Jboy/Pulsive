@@ -314,12 +314,19 @@ const routes = {
     audit(db, record);
     save(db);
 
-    if (!result.ok) return { ...result };
+    if (!result.ok) return fail(result.status || 400, result.error || "Verification failed.");
     if (result.verdict === "mismatch") {
+      // Verified identity, but the details typed do not belong to this person.
       return {
-        ...result,
-        ticket: null,
+        ok: false,
+        __status: 409,
         error: "Your details do not match the NIN record. Check the name and date of birth.",
+        field: "nin",
+        provider: result.provider,
+        reference: result.reference,
+        checks: result.checks,
+        verdict: result.verdict,
+        ticket: null,
       };
     }
     return {
@@ -351,7 +358,7 @@ const routes = {
     });
     save(db);
 
-    if (!result.ok) return { ...result };
+    if (!result.ok) return fail(result.status || 400, result.error || "CAC lookup failed.");
     return {
       ...result,
       ticket: result.verdict === "verified"
@@ -375,7 +382,7 @@ const routes = {
       distanceKm: result.distanceKm ?? null,
     });
     save(db);
-    if (!result.ok) return { ...result };
+    if (!result.ok) return fail(result.status || 400, result.error || "Location check failed.");
     return { ...result, hospital: hospital ? { id: hospital.id, name: hospital.name, city: hospital.city } : null };
   },
 
@@ -430,14 +437,43 @@ const routes = {
 
     const hospital = db.hospitals.find((h) => h.id === body.hospitalId);
     if (!hospital) return fail(400, "Choose a hospital registered on Pulsive.", "hospitalId");
+    if (hospital.status !== "verified") {
+      return fail(400, "That hospital is still being verified. Try a verified hospital.", "hospitalId");
+    }
+
+    // The patient's identity is checked the same way a donor's is: either the
+    // NIN was verified for this request, or the patient already has a verified
+    // Pulsive account. A bare NIN typed into a form is not enough.
+    const patientHash = hashNin(body.patientNin.replace(/[\s-]/g, ""));
+    const ticket = verify.readTicket(body.ticket);
+    const patientIsDonor = db.donors.some((d) => d.ninHash === patientHash && d.ninVerified);
+    if (!patientIsDonor && !(ticket && ticket.kind === "identity" && ticket.identifierHash === patientHash)) {
+      return fail(400, "Verify the patient's NIN before posting this request.", "patientNin");
+    }
+
+    // A request raised far from the hospital is the classic fake-ask pattern.
+    let requesterLocation = null;
+    if (body.location && Number.isFinite(Number(body.location.distanceKm))) {
+      requesterLocation = {
+        state: body.location.state || null,
+        city: body.location.city || null,
+        distanceKm: Number(body.location.distanceKm),
+        verified: Number(body.location.distanceKm) <= 50,
+      };
+    }
 
     const request = {
       id: id("req"),
       hospitalId: hospital.id,
       hospitalName: hospital.name,
       patientName: String(body.patientName).trim(),
-      patientNinHash: hashNin(body.patientNin.replace(/[\s-]/g, "")),
+      patientNinHash: patientHash,
       patientNinLast4: body.patientNin.replace(/\D/g, "").slice(-4),
+      patientVerified: true,
+      patientVerification: patientIsDonor
+        ? { provider: "pulsive-account", reference: "donor-account" }
+        : { provider: (ticket && ticket.provider) || verify.CONFIG.identityProvider, reference: ticket && ticket.reference },
+      requesterLocation,
       bloodType: body.bloodType,
       units,
       unitsFulfilled: 0,
@@ -449,6 +485,7 @@ const routes = {
       responses: [],
     };
     db.requests.unshift(request);
+    audit(db, { kind: "request_posted", identifierHash: patientHash, reference: request.patientVerification.reference, outcome: requesterLocation && !requesterLocation.verified ? "posted_far_from_hospital" : "posted" });
     save(db);
 
     const matches = db.donors.filter(
@@ -701,6 +738,7 @@ function publicRequest(r) {
     hospitalId: r.hospitalId,
     hospitalName: r.hospitalName,
     patientName: r.patientName,
+    patientVerified: !!r.patientVerified,
     bloodType: r.bloodType,
     units: r.units,
     unitsFulfilled: r.unitsFulfilled,

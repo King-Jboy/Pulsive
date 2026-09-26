@@ -142,6 +142,18 @@ the message inline under the right input.
 Stored in `data/db.json` (gitignored, seeded on first run). Swap the `load()` / `save()`
 pair in `server.js` for a real database when you outgrow it.
 
+## Tests
+
+```bash
+npm test          # boots the server on a spare port against a throwaway database
+```
+
+47 assertions covering the rules that matter: NIN format and consent, the name
+cross-check (typos, name order, a different person), vNIN handling, ticket issue,
+replay and expiry, LGA/state agreement, donor age limits, CAC lookups, hospital
+gating, location resolution and the state mismatch, patient verification on blood
+requests, blood-type enforcement on pledges, and that no raw NIN reaches the audit log.
+
 ## Design
 
 Built from the Figma file: Sora for display, Instrument Sans for body, `#BE123C`

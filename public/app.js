@@ -262,14 +262,16 @@ const Pulsive = (() => {
    * Wire the NIN / vNIN step on the donor form. The rest of the form stays
    * locked until the server issues a verification ticket.
    */
-  const bindIdentityCheck = ({ form, onVerified }) => {
+  const bindIdentityCheck = ({ form, onVerified, idField = "nin", nameField = "[name=name]", dobFn = null, buttonLabel = "Verify identity" } = {}) => {
     const panel = document.querySelector("[data-verify-panel]");
     const button = document.querySelector("[data-verify-btn]");
+    if (!panel || !button || !document.getElementById(idField)) return;
     const tabs = document.querySelectorAll("[data-id-tab]");
-    const ninInput = document.getElementById("nin");
+    const idInput = document.getElementById(idField);
     const vninInput = document.getElementById("vnin");
     const locked = document.querySelectorAll("[data-locked]");
-    let mode = "nin";
+    let mode = tabs.length ? "nin" : "raw";
+    if (button) button.textContent = buttonLabel;
 
     const setLocked = (lockedNow) => {
       locked.forEach((el) => {
@@ -285,28 +287,27 @@ const Pulsive = (() => {
       tab.addEventListener("click", () => {
         mode = tab.dataset.idTab;
         tabs.forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
-        if (mode === "nin") {
-          ninInput.closest(".field").hidden = false;
-          vninInput.closest(".field").hidden = true;
-        } else {
-          ninInput.closest(".field").hidden = true;
-          vninInput.closest(".field").hidden = false;
-        }
+        if (vninInput) vninInput.closest(".field").hidden = mode !== "vnin";
+        if (idInput) idInput.closest(".field").hidden = mode === "vnin";
       })
     );
 
     button.addEventListener("click", async () => {
-      const identifier = (mode === "vnin" ? vninInput : ninInput).value.trim();
+      const useVnin = mode === "vnin" && vninInput;
+      const input = useVnin ? vninInput : idInput;
+      const identifier = input ? input.value.trim() : "";
       if (!identifier) {
         panel.hidden = false;
         panel.className = "verify-panel err";
-        panel.innerHTML = `<p>${mode === "vnin" ? "Paste the virtual NIN from the NIMC app." : "Enter your 11 digit NIN first."}</p>`;
+        panel.innerHTML = `<p>${useVnin ? "Paste the virtual NIN from the NIMC app." : "Enter the NIN first."}</p>`;
         return;
       }
-      const payload = mode === "vnin" ? { vnin: identifier } : { nin: identifier.replace(/\D/g, "") };
-      payload.name = form.querySelector("[name=name]").value.trim();
-      payload.dob = dobValue(form);
-      payload.phone = form.querySelector("[name=phone]").value.trim();
+      const payload = useVnin ? { vnin: identifier } : { nin: identifier.replace(/\D/g, "") };
+      const nameEl = nameField ? form.querySelector(nameField) : null;
+      payload.name = nameEl ? nameEl.value.trim() : "";
+      payload.dob = dobFn ? dobFn() : dobValue(form);
+      const phoneEl = form.querySelector("[name=phone]");
+      payload.phone = phoneEl ? phoneEl.value.trim() : "";
 
       button.disabled = true;
       button.textContent = "Checking with NIMC...";
@@ -317,7 +318,7 @@ const Pulsive = (() => {
         panel.innerHTML = `
           <p class="verify-title">Identity confirmed</p>
           <ul class="checks">${renderChecks(result.checks)}</ul>
-          <p class="verify-note">Checked via ${Pulsive.escapeHtml(result.provider)} (ref ${Pulsive.escapeHtml(String(result.reference).slice(0, 18))}). We never store your NIN.</p>`;
+          <p class="verify-note">Checked via ${Pulsive.escapeHtml(result.provider)} (ref ${Pulsive.escapeHtml(String(result.reference).slice(0, 18))}). We never store the NIN.</p>`;
         ticketStore.set("identity", result.ticket);
         setLocked(false);
         if (onVerified) onVerified(result, identifier);
@@ -328,7 +329,7 @@ const Pulsive = (() => {
         panel.innerHTML = `<p>${Pulsive.escapeHtml(err.message)}</p>`;
       } finally {
         button.disabled = false;
-        button.textContent = "Verify identity";
+        button.textContent = buttonLabel;
       }
     });
   };
@@ -370,9 +371,10 @@ const Pulsive = (() => {
   };
 
   /** CAC confirmation step on the hospital form. */
-  const bindHospitalCheck = ({ onVerified }) => {
+  const bindHospitalCheck = ({ onVerified } = {}) => {
     const panel = document.querySelector("[data-verify-panel]");
     const button = document.querySelector("[data-verify-btn]");
+    if (!panel || !button) return;   // not the hospital form; nothing to wire
     const locked = document.querySelectorAll("[data-locked]");
     let ticket = null;
 
@@ -572,7 +574,8 @@ const Pulsive = (() => {
   }
 
   /** Wire a form to an API endpoint with inline field errors. */
-  function wireForm({ form, endpoint, onSuccess, formatPayload }) {
+  function wireForm({ form, endpoint, onSuccess, formatPayload } = {}) {
+    if (!form || !endpoint) return;
     const notice = document.querySelector("[data-notice]");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();

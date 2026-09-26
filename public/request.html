@@ -37,12 +37,17 @@
       <input id="patientName" name="patientName" placeholder="Chukwuemeka Eze" required />
     </div>
 
-    <div class="field">
-      <label for="patientNin">Patient NIN</label>
-      <input id="patientNin" name="patientNin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" required />
-      <div class="hint">Required to prevent fake or duplicate requests.</div>
+    <div class="verify-block">
+      <div class="field">
+        <label for="patientNin">Patient NIN</label>
+        <input id="patientNin" name="patientNin" class="mono" placeholder="0000 0000 000" inputmode="numeric" maxlength="14" required />
+        <div class="hint">We check the patient's identity so requests cannot be faked or duplicated.</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" data-verify-btn>Verify patient</button>
+      <div class="verify-panel" data-verify-panel hidden></div>
     </div>
 
+    <div data-locked>
     <div class="row">
       <div class="field">
         <label id="btLabel">Blood type needed</label>
@@ -68,7 +73,15 @@
       <textarea id="notes" name="notes" rows="3" placeholder="Emergency surgery, theatre booked for tomorrow morning."></textarea>
     </div>
 
-    <button class="btn btn-primary btn-block" type="submit">Post request</button>
+    <div class="field">
+      <label>Are you at the hospital? <span class="optional">optional</span></label>
+      <button type="button" class="btn btn-ghost btn-block" data-location-btn>Use my location</button>
+      <div class="hint">A request raised from far away is the usual pattern of a fake ask, so we check.</div>
+      <div class="verify-panel" data-location-panel hidden></div>
+    </div>
+    </div>
+
+    <button class="btn btn-primary btn-block" type="submit" disabled>Post request</button>
   </form>
 </main>
 
@@ -76,6 +89,8 @@
 
 <script src="/app.js?v=muhmdgr8"></script>
 <script>
+  let locationResult = null;  // "location" would shadow window.location
+
   Pulsive.loadMeta().then(async () => {
     const hospitals = await Pulsive.api("/api/hospitals");
     const sel = document.getElementById("hospitalId");
@@ -93,6 +108,29 @@
     b.setAttribute("aria-pressed", "true");
   });
 
+  Pulsive.bindIdentityCheck({
+    form: document.getElementById("requestForm"),
+    idField: "patientNin",
+    nameField: "[name=patientName]",
+    dobFn: () => "",
+    buttonLabel: "Verify patient",
+    onVerified: (result) => {
+      if (result.identity) {
+        const field = document.getElementById("patientName");
+        if (!field.value.trim()) {
+          field.value = [result.identity.firstName, result.identity.otherNames, result.identity.lastName]
+            .filter(Boolean).join(" ").replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
+        }
+      }
+    },
+  });
+
+  Pulsive.bindLocationCheck({
+    button: document.querySelector("[data-location-btn]"),
+    hospitalId: () => document.getElementById("hospitalId").value,
+    onResolved: (result) => { locationResult = result; },
+  });
+
   Pulsive.wireForm({
     form: document.getElementById("requestForm"),
     endpoint: "/api/requests",
@@ -104,6 +142,14 @@
       units: Number(fd.get("units")),
       urgency: urg.querySelector('[aria-pressed="true"]').dataset.urgency,
       notes: fd.get("notes"),
+      ticket: Pulsive.ticketStore.get("identity"),
+      location: locationResult
+        ? {
+            state: locationResult.location.state,
+            city: locationResult.location.city,
+            distanceKm: locationResult.distanceKm ?? null,
+          }
+        : null,
     }),
     onSuccess: (result) => {
       const n = document.querySelector("[data-notice]");
