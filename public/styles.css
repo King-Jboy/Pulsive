@@ -287,13 +287,16 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 @media (prefers-reduced-motion: no-preference) {
   :root { --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
 
-  /* 1. Hero entrance: one orchestrated load moment, in reading order. */
+  /* 1. Hero entrance: one orchestrated load moment, in reading order.
+        No base `opacity: 0` here. With fill-mode `backwards` the hidden state
+        lives in the `from` keyframe, which applies during the delay and then
+        releases; a base opacity of 0 would re-apply on release and leave the
+        headline permanently invisible. */
   .js .hero .eyebrow,
   .js .hero h1,
   .js .hero .lede,
   .js .hero .ctas > * {
-    opacity: 0;
-    animation: rise 0.75s var(--ease-out) forwards;
+    animation: rise 0.75s var(--ease-out) backwards;
   }
   .js .hero .eyebrow { animation-delay: 0.05s; }
   .js .hero h1 { animation-delay: 0.15s; }
@@ -301,19 +304,54 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
   .js .hero .ctas > *:nth-child(1) { animation-delay: 0.4s; }
   .js .hero .ctas > *:nth-child(2) { animation-delay: 0.48s; }
 
-  /* 2. Hero visual: fades and drifts in after the copy. */
-  .js .request-card { animation: cardIn 0.9s var(--ease-out) 0.45s both; }
-  .js .donor-chip { animation: cardIn 0.8s var(--ease-out) 0.75s both; }
-  .js .droplet { animation: dropIn 0.9s var(--ease-out) 0.3s both; transform-origin: 50% 0%; }
+  /* 2. Hero visual: fades and drifts in after the copy, then settles into a
+        slow ambient loop.
 
-  /* 3. Scroll reveal: IntersectionObserver adds .is-in (see app.js). */
-  .js .reveal {
+        Entrances use fill-mode `backwards` rather than `both` on purpose. `both`
+        keeps applying the final keyframe forever, which locks the element's
+        transform and silently kills every hover transform inside it — including
+        the hero CTA buttons. `backwards` hides the element during its delay,
+        then releases it once the entrance ends, so :hover works again.
+
+        Each ambient loop is delayed to start the instant its entrance releases
+        (cardIn ends at 1.35s, dropIn at 1.2s, blobIn at 1.3s), so the two
+        animations never claim `transform` at the same time. All loops are
+        alternate + infinite: they return to rest and read as a slow sway rather
+        than a loop with a visible seam. */
+  .js .request-card { animation: cardIn 0.9s var(--ease-out) 0.45s backwards, float 6s ease-in-out 1.35s infinite alternate; }
+  .js .donor-chip { animation: cardIn 0.8s var(--ease-out) 0.75s backwards; }
+  .js .droplet { animation: dropIn 0.9s var(--ease-out) 0.3s backwards, bob 4s ease-in-out 1.2s infinite alternate; transform-origin: 50% 0%; }
+  .js .blob { animation: blobIn 1.1s var(--ease-out) 0.2s backwards, drift 9s ease-in-out 1.3s infinite alternate; }
+
+  /* 2c. The urgent badge is the one thing on screen saying "act now", so it gets
+        the fastest pulse. box-shadow only — no transform, so it never contends
+        with the card's float. */
+  .js .request-card .badge { animation: breathe 2.4s ease-in-out 2s infinite; }
+
+  /* 2d. The matched-donor chip deliberately does not loop. It is the payoff of
+        the card above it, and a floating payoff competes with it. It lifts on
+        hover instead. */
+  .donor-chip { transition: transform 0.3s var(--ease-out, ease), box-shadow 0.3s var(--ease-out, ease); }
+  .donor-chip:hover { transform: translateY(-3px); box-shadow: 0 16px 40px rgba(26, 21, 23, 0.14); }
+
+  /* 3. Scroll reveal. app.js observes these elements and adds .is-in when they
+        scroll into view; the selectors MUST match REVEAL_SELECTOR there.
+
+        These were previously styled only as `.reveal`, a class nothing but the
+        request board ever adds — so the observer was marking elements that were
+        never hidden, and every section appeared instantly with no motion.
+
+        The hidden state is applied via `.js .will-reveal`, a class app.js adds
+        only to elements it has just handed to a live IntersectionObserver.
+        Hiding the bare selectors instead would mean anything the observer fails
+        to reach stays invisible forever. Content must fail open. */
+  .js .will-reveal {
     opacity: 0;
     transform: translateY(26px);
     transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out);
     transition-delay: var(--reveal-delay, 0s);
   }
-  .js .reveal.is-in { opacity: 1; transform: none; }
+  .js .will-reveal.is-in { opacity: 1; transform: none; }
 
   /* 4. Feedback: cards lift, buttons press, chips confirm a choice. */
   .req { transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out), border-color 0.35s ease; }
@@ -336,7 +374,19 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
 @keyframes cardIn { from { opacity: 0; transform: translateY(28px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes dropIn { from { opacity: 0; transform: translateY(-24px) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes blobIn { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: none; } }
 @keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* Ambient loops. Each is a small, alternating displacement that starts and
+   ends at rest, so `alternate` produces a continuous sway with no seam. The
+   card moves against the droplet's phase (4s vs 6s, coprime-ish) so the two
+   never fall into a shared beat and read as one rigid object. */
+@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+@keyframes float { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+@keyframes drift {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(-14px, 10px) scale(1.045); }
+}
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes breathe {
   0%, 100% { box-shadow: 0 0 0 0 rgba(190, 18, 60, 0); }

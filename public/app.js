@@ -5,6 +5,8 @@ const Pulsive = (() => {
   /* ------------------------------------------------------------ motion --- */
   const motion = (() => {
     let observer = null;
+    let observerFired = false;
+    let failsafeArmed = false;
     const REVEAL_SELECTOR = ".step, .path, .stats .grid > div, .section h2, .toolbar .field, .req";
 
     const stagger = (nodes) => {
@@ -23,6 +25,7 @@ const Pulsive = (() => {
       if (observer || reduceMotion) return observer;
       observer = new IntersectionObserver(
         (entries) => {
+          observerFired = true;
           entries.forEach((entry) => {
             if (!entry.isIntersecting) return;
             entry.target.classList.add("is-in");
@@ -32,6 +35,10 @@ const Pulsive = (() => {
         { threshold: 0.18, rootMargin: "0px 0px -8% 0px" }
       );
       return observer;
+    };
+
+    const revealAll = (root) => {
+      root.querySelectorAll(".will-reveal").forEach((n) => n.classList.add("is-in"));
     };
 
     const observe = (root = document) => {
@@ -45,7 +52,21 @@ const Pulsive = (() => {
       if (!nodes.length) return;
       stagger(nodes);
       const io = ensureObserver();
+      // Only now, with the observer confirmed live, do these elements get the
+      // hidden start state. Adding `will-reveal` any earlier risks content that
+      // stays invisible if the observer never fires for it.
+      nodes.forEach((n) => n.classList.add("will-reveal"));
       nodes.forEach((n) => io.observe(n));
+      // Failsafe: if the observer has not delivered a single callback shortly
+      // after load, it is not going to. Reveal everything rather than leave
+      // sections of the page permanently blank. Reveal-on-scroll is a nicety;
+      // readable content is a requirement.
+      if (!failsafeArmed) {
+        failsafeArmed = true;
+        setTimeout(() => {
+          if (!observerFired) revealAll(document);
+        }, 1200);
+      }
     };
 
     const countUp = (el) => {
