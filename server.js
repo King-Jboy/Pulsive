@@ -191,7 +191,7 @@ function load() {
  */
 function save(db) {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  const tmp = `${DATA_FILE}.tmp`;
+  const tmp = `${DATA_FILE}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   const body = JSON.stringify(db, null, 2);
 
   const fd = fs.openSync(tmp, "w");
@@ -578,7 +578,10 @@ const routes = {
       return fail(400, "Consent is required to check a NIN.", "consent");
     }
 
-    const identifier = String(body.vnin || body.nin || "").trim();
+    const isVnin = Boolean(body.vnin);
+    const identifier = isVnin
+      ? String(body.vnin).trim().toUpperCase()
+      : String(body.nin || "").replace(/\D/g, "");
     const limiter = verify.rateLimit(`nin:${hashNin(identifier)}`);
     if (!limiter.allowed) {
       audit(db, { kind: "identity", identifierHash: hashNin(identifier), outcome: "rate_limited" });
@@ -704,8 +707,19 @@ const routes = {
     const body = await readBody(req);
     const db = load();
 
-    const ninError = validateNin(body.patientNin);
-    if (ninError) return fail(400, ninError, "patientNin");
+    const isVnin = Boolean(body.patientVnin || (body.patientNin && verify.isVNin(body.patientNin)));
+    const rawPatientId = body.patientVnin || body.patientNin;
+    let patientIdentifier;
+    if (isVnin) {
+      if (!verify.isVNin(rawPatientId)) {
+        return fail(400, "A virtual NIN is 16 characters, letters and numbers.", body.patientVnin ? "patientVnin" : "patientNin");
+      }
+      patientIdentifier = String(rawPatientId).trim().toUpperCase();
+    } else {
+      const ninError = validateNin(body.patientNin);
+      if (ninError) return fail(400, ninError, "patientNin");
+      patientIdentifier = String(body.patientNin).replace(/\D/g, "");
+    }
     const typeError = validateBloodType(body.bloodType);
     if (typeError) return fail(400, typeError, "bloodType");
     if (!URGENCY.includes(body.urgency)) return fail(400, "Choose an urgency level.", "urgency");
@@ -726,11 +740,11 @@ const routes = {
     // The patient's identity is checked the same way a donor's is: either the
     // NIN was verified for this request, or the patient already has a verified
     // Pulsive account. A bare NIN typed into a form is not enough.
-    const patientHash = hashNin(body.patientNin.replace(/[\s-]/g, ""));
+    const patientHash = hashNin(patientIdentifier);
     const ticket = verify.readTicket(body.ticket);
     const patientIsDonor = db.donors.some((d) => d.ninHash === patientHash && d.ninVerified);
     if (!patientIsDonor && !(ticket && ticket.kind === "identity" && ticket.identifierHash === patientHash)) {
-      return fail(400, "Verify the patient's NIN before posting this request.", "patientNin");
+      return fail(400, "Verify the patient's NIN before posting this request.", isVnin && body.patientVnin ? "patientVnin" : "patientNin");
     }
 
     // A request raised far from the hospital is the classic fake-ask pattern.
@@ -814,9 +828,12 @@ const routes = {
     if (!ticket || ticket.kind !== "identity") {
       return fail(400, "Verify your NIN before creating a donor account.", "nin");
     }
-    const identifier = String(body.nin || body.vnin || "").replace(/\D/g, "");
+    const isVnin = Boolean(body.vnin);
+    const identifier = isVnin
+      ? String(body.vnin).trim().toUpperCase()
+      : String(body.nin || "").replace(/\D/g, "");
     if (!identifier || hashNin(identifier) !== ticket.identifierHash) {
-      return fail(400, "That NIN was not the one you verified. Check it again.", "nin");
+      return fail(400, "That NIN was not the one you verified. Check it again.", isVnin ? "vnin" : "nin");
     }
 
     // Consent has to exist for each purpose before a donor record is created,
@@ -831,8 +848,14 @@ const routes = {
       );
     }
 
-    const ninError = validateNin(body.nin);
-    if (ninError) return fail(400, ninError, "nin");
+    if (isVnin) {
+      if (!verify.isVNin(body.vnin)) {
+        return fail(400, "A virtual NIN is 16 characters, letters and numbers.", "vnin");
+      }
+    } else {
+      const ninError = validateNin(body.nin);
+      if (ninError) return fail(400, ninError, "nin");
+    }
     const typeError = validateBloodType(body.bloodType);
     if (typeError) return fail(400, typeError, "bloodType");
     const stateError = validateState(body.state);
@@ -849,10 +872,9 @@ const routes = {
       if (phoneError) return fail(400, phoneError, "phone");
     }
 
-    const ninDigits = body.nin.replace(/\D/g, "");
-    const existing = db.donors.find((d) => d.ninHash === hashNin(ninDigits));
+    const existing = db.donors.find((d) => d.ninHash === hashNin(identifier));
     if (existing) {
-      return fail(409, "That NIN is already registered on Pulsive.", "nin");
+      return fail(409, "That NIN is already registered on Pulsive.", isVnin ? "vnin" : "nin");
     }
 
     const donor = {
@@ -866,7 +888,7 @@ const routes = {
       phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
       // Deliberately no last-4 digits and no raw NIN: both are re-identification
       // vectors with no verification value.
-      ninHash: hashNin(ninDigits),
+      ninHash: hashNin(identifier),
       ninVerified: true,
       verification: {
         provider: ticket.provider || verify.CONFIG.identityProvider,
@@ -890,7 +912,7 @@ const routes = {
       if (!consent.PURPOSES[purpose]) return;
       consent.grant(db, {
         subjectType: "donor",
-        subjectId: hashNin(ninDigits),
+        subjectId: hashNin(identifier),
         purpose,
         method: "registration_form",
         ip: req.socket.remoteAddress,
@@ -1103,7 +1125,7 @@ async function registerHospital({ db, body, ticket }) {
     reference: ticket ? ticket.reference : null,
     outcome: status,
   });
-  await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: hospital, hospitalId: hospital.id });
+  await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: { hospital }, hospitalId: hospital.id });
   save(db);
   return {
     hospital: publicHospital(hospital),
@@ -1121,10 +1143,13 @@ async function registerHospital({ db, body, ticket }) {
 async function resolveSubject(req) {
   const body = await readBody(req);
   const db = load();
-  const identifier = String(body.nin || body.vnin || "").replace(/\D/g, "");
+  const isVnin = Boolean(body.vnin || (body.nin && verify.isVNin(body.nin)));
+  const identifier = isVnin
+    ? String(body.vnin || body.nin).trim().toUpperCase()
+    : String(body.nin || "").replace(/\D/g, "");
   const ticket = verify.readTicket(body.ticket);
   if (!ticket || ticket.kind !== "identity" || !identifier || hashNin(identifier) !== ticket.identifierHash) {
-    return { ok: false, error: fail(403, "Verify your NIN first so we know the request is really from you.", "nin") };
+    return { ok: false, error: fail(403, "Verify your NIN first so we know the request is really from you.", isVnin ? "vnin" : "nin") };
   }
   const hash = hashNin(identifier);
   return { ok: true, db, identifier, hash, subject: { donor: db.donors.find((d) => d.ninHash === hash) || null, hash } };
@@ -1293,7 +1318,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", [
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
     "style-src 'self' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data:",
@@ -1379,13 +1404,14 @@ async function runEscalations(db, now = Date.now()) {
 
 const SWEEP_MS = Number(process.env.PULSIVE_SWEEP_MS || 30000);
 const sweeper = setInterval(() => {
-  try {
-    const db = load();
-    if (!db.alerts || !db.alerts.length) return;
-    runEscalations(db).then((worked) => {
+  serialise(async () => {
+    try {
+      const db = load();
+      if (!db.alerts || !db.alerts.length) return;
+      const worked = await runEscalations(db);
       if (worked.length) save(db);
-    }).catch(() => { /* a failed sweep must never take the process down */ });
-  } catch { /* ignore */ }
+    } catch { /* a failed sweep must never take the process down */ }
+  }).catch(() => {});
 }, SWEEP_MS);
 if (sweeper.unref) sweeper.unref();
 

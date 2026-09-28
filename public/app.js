@@ -162,19 +162,23 @@ const Pulsive = (() => {
     year.add(new Option("YYYY", ""));
     for (let y = thisYear; y >= thisYear - 70; y--) year.add(new Option(String(y), String(y)));
 
-    // A month can never have 31 days. Trim the day list as the month changes.
+    // Adjust the day list as the month changes, properly restoring days when moving back to longer months.
     const trimDays = () => {
       const m = Number(month.value);
-      if (!m) return;
-      const max = [4, 6, 9, 11].includes(m) ? 30 : m === 2 ? 29 : 31;
-      [...day.options].forEach((o) => {
-        if (o.value && Number(o.value) > max) day.remove(o.value);
-      });
+      const max = !m ? 31 : [4, 6, 9, 11].includes(m) ? 30 : m === 2 ? 29 : 31;
+      const currentVal = day.value;
+      day.options.length = 0;
+      day.add(new Option("DD", ""));
+      for (let d = 1; d <= max; d++) {
+        day.add(new Option(String(d).padStart(2, "0"), String(d)));
+      }
+      if (currentVal && Number(currentVal) <= max) {
+        day.value = currentVal;
+      } else {
+        day.value = "";
+      }
     };
-    month.addEventListener("change", () => {
-      trimDays();
-      if (day.value && Number(day.value) > Number(day.options[day.options.length - 1].value)) day.value = "";
-    });
+    month.addEventListener("change", trimDays);
   };
 
   const dobValue = (root = document) => {
@@ -380,7 +384,7 @@ const Pulsive = (() => {
   };
 
   /** Optional location step: resolves state/LGA and distance to a hospital. */
-  const bindLocationCheck = ({ button, hospitalId = () => null, onResolved } = {}) => {
+  const bindLocationCheck = ({ button, hospitalId = () => null, claimedState = null, onResolved } = {}) => {
     const panel = document.querySelector("[data-location-panel]");
     if (!button || !panel) return;
     button.addEventListener("click", async () => {
@@ -388,7 +392,9 @@ const Pulsive = (() => {
       button.textContent = "Locating you...";
       try {
         const pos = await currentPosition();
-        const result = await verifyLocation({ lat: pos.lat, lon: pos.lon, hospitalId: hospitalId() });
+        const stateEl = document.querySelector("[name=state]");
+        const stateValue = typeof claimedState === "function" ? claimedState() : (claimedState || (stateEl ? stateEl.value : null));
+        const result = await verifyLocation({ lat: pos.lat, lon: pos.lon, hospitalId: hospitalId(), claimedState: stateValue });
         panel.hidden = false;
         panel.className = `verify-panel ${result.warning ? "warn" : "ok"}`;
         const rows = [
@@ -457,6 +463,10 @@ const Pulsive = (() => {
           <p class="verify-note">${Pulsive.escapeHtml(result.company?.companyName || "")} &middot; status ${Pulsive.escapeHtml(result.company?.status || "unknown")}</p>`;
         if (result.ticket) {
           ticketStore.set("hospital", result.ticket);
+        } else {
+          ticketStore.clear("hospital");
+        }
+        if (result.ticket || result.verdict === "review") {
           setLocked(false);
           if (onVerified) onVerified(result);
         }
@@ -486,10 +496,10 @@ const Pulsive = (() => {
     const meta = await api("/api/meta");
     const typeSelect = document.getElementById("filterType");
     const stateSelect = document.getElementById("filterState");
-    if (typeSelect && !typeSelect.options.length) {
+    if (typeSelect && typeSelect.options.length <= 1) {
       meta.bloodTypes.forEach((t) => typeSelect.add(new Option(t, t)));
     }
-    if (stateSelect && !stateSelect.options.length) {
+    if (stateSelect && stateSelect.options.length <= 1) {
       meta.states.forEach((s) => stateSelect.add(new Option(s, s)));
     }
     const bloodPick = document.querySelector("[data-blood-types]");

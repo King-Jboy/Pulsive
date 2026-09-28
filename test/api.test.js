@@ -85,6 +85,24 @@ async function run() {
     const lagos = await api("/api/lgas?state=Lagos");
     check("Lagos returns its 20 LGAs", lagos.body.lgas?.length === 20, String(lagos.body.lgas?.length));
 
+    const homeRes = await fetch(`${BASE}/`);
+    const csp = homeRes.headers.get("content-security-policy") || "";
+    check("CSP allows inline scripts for modern browsers", csp.includes("script-src 'self' 'unsafe-inline'"), csp);
+
+    const appJsContent = fs.readFileSync(path.join(__dirname, "..", "public", "app.js"), "utf8");
+    check("F-01: dropdown guard checks <= 1 options", appJsContent.includes("typeSelect.options.length <= 1") && appJsContent.includes("stateSelect.options.length <= 1"));
+    check("F-09: hospital form unlocks on review verdict", appJsContent.includes('result.ticket || result.verdict === "review"'));
+    check("F-10: location check passes claimedState", appJsContent.includes("claimedState: stateValue"));
+    check("F-11: DOB day trimming rebuilds days up to max", appJsContent.includes("day.options.length = 0") && appJsContent.includes("d <= max"));
+
+    const donorHtmlContent = fs.readFileSync(path.join(__dirname, "..", "public", "donor.html"), "utf8");
+    const lockedIdx = donorHtmlContent.indexOf("data-locked");
+    const dobIdx = donorHtmlContent.indexOf('id="dobDay"');
+    const phoneIdx = donorHtmlContent.indexOf('id="phone"');
+    check("F-03: DOB is placed before data-locked", dobIdx !== -1 && dobIdx < lockedIdx);
+    check("F-03: Phone is placed before data-locked", phoneIdx !== -1 && phoneIdx < lockedIdx);
+    check("F-05: donor formatPayload includes consent array", donorHtmlContent.includes('"identity_verification"') && donorHtmlContent.includes('"donor_registry"'));
+
     console.log("\nidentity verification");
     const noConsent = await post("/api/verify/nin", { nin: "12345678901", name: "Amina Okafor" });
     check("refuses without consent", noConsent.status === 400 && /consent/i.test(noConsent.body.error));
@@ -115,6 +133,13 @@ async function run() {
 
     const badVnin = await post("/api/verify/nin", { vnin: "SHORT", name: "Amina Okafor", consent: true });
     check("rejects a malformed vNIN", badVnin.status === 400);
+
+    const goodVnin = await post("/api/verify/nin", { vnin: "VNIN1234567890AB", name: "Amina Okafor", dob: "1994-06-12", consent: true });
+    check("verifies a valid vNIN", goodVnin.status === 200 && goodVnin.body.verdict === "match", JSON.stringify(goodVnin.body));
+    check("issues a ticket on vNIN match", typeof goodVnin.body.ticket === "string" && goodVnin.body.ticket.length > 20);
+
+    const { config: verifyCfg } = require("../lib/verify");
+    check("identity config reflects vNIN capability for mock", verifyCfg().identity.acceptsVNin === true);
 
     console.log("\ndonor registration requires a ticket");
     const noTicket = await post("/api/donors", {
@@ -655,6 +680,40 @@ async function run() {
         const updated = after.notifications.find((n) => n.id === target.id);
         check("a receipt updates the delivery state", ["delivered", "failed"].includes(updated.state), updated.state);
       }
+    }
+
+    console.log("\nvirtual NIN workflows and transport error handling");
+    {
+      const vninDonor = await post("/api/donors", {
+        name: "Amina Okafor", vnin: "VNIN1234567890AB", bloodType: "O-", state: "Lagos", lga: "Ikeja",
+        dob: "1994-06-12", ticket: goodVnin.body.ticket, consent: FULL_CONSENT,
+      });
+      check("registers a donor using a verified vNIN", vninDonor.status === 200, JSON.stringify(vninDonor.body));
+      check("vNIN donor has verified metadata", vninDonor.body.donor?.ninVerified === true);
+
+      const vninDupe = await post("/api/donors", {
+        name: "Amina Okafor", vnin: "VNIN1234567890AB", bloodType: "O-", state: "Lagos", lga: "Ikeja",
+        ticket: goodVnin.body.ticket, consent: FULL_CONSENT,
+      });
+      check("blocks a duplicate vNIN registration", vninDupe.status === 409, vninDupe.body.error);
+
+      // Patient request with vNIN
+      const vninReqTicket = await post("/api/verify/nin", { vnin: "VNIN1234567890AB", name: "Amina Okafor", consent: true });
+      const vninReq = await post("/api/requests", {
+        hospitalId: "hosp_seed_1", patientName: "Amina Okafor", patientVnin: "VNIN1234567890AB",
+        bloodType: "O-", units: 1, urgency: "critical", ticket: vninReqTicket.body.ticket,
+      });
+      check("posts a verified request for a patient using vNIN", vninReq.status === 200 && vninReq.body.request?.patientVerified === true);
+
+      // Rights access with vNIN
+      const vninAccessTicket = await post("/api/verify/nin", { vnin: "VNIN1234567890AB", name: "Amina Okafor", consent: true });
+      const vninAccess = await post("/api/rights/access", { vnin: "VNIN1234567890AB", ticket: vninAccessTicket.body.ticket });
+      check("rights access works with vNIN", vninAccess.status === 200 && !!vninAccess.body.holding);
+
+      // Voice transport handles missing Termii credentials gracefully
+      const notifyMod = require("../lib/notify");
+      const voiceRes = await notifyMod.transports.voice({ to: "08031234567", message: "Urgent need" });
+      check("voice transport fails gracefully without Termii key", voiceRes.status === 503 && !!voiceRes.error);
     }
 
     console.log("\naudit trail");

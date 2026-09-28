@@ -51,11 +51,6 @@
         <div class="hint">Generate one in the NIMC app or on the NIMC portal. It is 16 characters and expires after 72 hours.</div>
       </div>
 
-      <button type="button" class="btn btn-primary btn-block" data-verify-btn>Verify identity</button>
-      <div class="verify-panel" data-verify-panel hidden></div>
-    </div>
-
-    <div data-locked>
       <div class="field">
         <label for="dobDay" id="dobLabel">Date of birth</label>
         <div class="dob" role="group" aria-labelledby="dobLabel">
@@ -70,6 +65,12 @@
         <label for="phone">Phone</label>
         <input id="phone" name="phone" placeholder="0803 000 0000" inputmode="tel" autocomplete="tel" />
       </div>
+
+      <button type="button" class="btn btn-primary btn-block" data-verify-btn>Verify identity</button>
+      <div class="verify-panel" data-verify-panel hidden></div>
+    </div>
+
+    <div data-locked>
 
       <div class="field">
         <label id="btLabel">Blood type</label>
@@ -166,6 +167,16 @@
       lga: fd.get("lga"),
       dob: Pulsive.dobValue(),
       ticket: Pulsive.ticketStore.get("identity"),
+      consent: fd.get("consent")
+        ? [
+            "identity_verification",
+            "donor_registry",
+            "blood_matching",
+            "hospital_sharing",
+            "notifications",
+            ...(locationResult ? ["location_sharing"] : []),
+          ]
+        : [],
       location: locationResult ? {
         state: locationResult.location.state,
         city: locationResult.location.city,
