@@ -5,6 +5,7 @@
  */
 const http = require("node:http");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const verify = require("./lib/verify");
@@ -15,11 +16,36 @@ const escalate = require("./lib/escalate");
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
-const DATA_FILE = process.env.PULSIVE_DATA_FILE
+let DATA_FILE = process.env.PULSIVE_DATA_FILE
   ? path.resolve(process.env.PULSIVE_DATA_FILE)
   : path.join(ROOT, "data", "db.json");
-const BACKUP_FILE = `${DATA_FILE}.bak`;
+let BACKUP_FILE = `${DATA_FILE}.bak`;
 const LGA_FILE = path.join(ROOT, "data", "lgas.json");
+
+/**
+ * Serverless platforms mount the code bundle read-only, so a store that sits
+ * next to server.js cannot be created or written there. Probe the directory
+ * and relocate the store to the writable temp dir when it is not.
+ *
+ * This keeps the deployment serving. It does NOT make it durable: temp is
+ * wiped between cold starts, so a real deployment needs a real datastore.
+ */
+function ensureWritable() {
+  const dir = path.dirname(DATA_FILE);
+  const probe = path.join(dir, `.pulsive-probe-${process.pid}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(probe, "");
+    fs.rmSync(probe, { force: true });
+    return;
+  } catch {
+    try { fs.rmSync(probe, { force: true }); } catch { /* best effort */ }
+  }
+  const fallback = path.join(os.tmpdir(), "pulsive");
+  console.warn(`Pulsive: ${dir} is not writable, keeping the store in ${fallback} instead.`);
+  DATA_FILE = path.join(fallback, "db.json");
+  BACKUP_FILE = `${DATA_FILE}.bak`;
+}
 
 const BLOOD_TYPES = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
 const URGENCY = ["critical", "week", "scheduled"];
@@ -194,24 +220,38 @@ function load() {
  * a backup, which is what load() falls back to if the file is ever unreadable.
  */
 function save(db) {
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   const tmp = `${DATA_FILE}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  const body = JSON.stringify(db, null, 2);
-
-  const fd = fs.openSync(tmp, "w");
   try {
-    fs.writeFileSync(fd, body);
-    fs.fsyncSync(fd); // the rename is only as durable as what is on the platter
-  } finally {
-    fs.closeSync(fd);
-  }
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    const body = JSON.stringify(db, null, 2);
 
-  if (fs.existsSync(DATA_FILE)) {
+    const fd = fs.openSync(tmp, "w");
     try {
-      fs.copyFileSync(DATA_FILE, BACKUP_FILE);
-    } catch { /* a missing backup must not stop the write */ }
+      fs.writeFileSync(fd, body);
+      fs.fsyncSync(fd); // the rename is only as durable as what is on the platter
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    if (fs.existsSync(DATA_FILE)) {
+      try {
+        fs.copyFileSync(DATA_FILE, BACKUP_FILE);
+      } catch { /* a missing backup must not stop the write */ }
+    }
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (err) {
+    // Every route reads the store through load(), so a failed write must never
+    // propagate: taking down the whole service over a persistence problem is
+    // far worse than losing the change. Say it once, not on every request.
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    if (!save.warned) {
+      save.warned = true;
+      console.error(
+        `Pulsive: could not write the store (${err.code || err.message}). ` +
+        "Serving from memory; changes will be lost on restart."
+      );
+    }
   }
-  fs.renameSync(tmp, DATA_FILE);
 }
 
 /** Every verification attempt is recorded: who, when, which provider, outcome.
@@ -1416,6 +1456,8 @@ const sweeper = setInterval(() => {
   }).catch(() => {});
 }, SWEEP_MS);
 if (sweeper.unref) sweeper.unref();
+
+ensureWritable();
 
 server.listen(PORT, () => {
   console.log(`Pulsive running at http://localhost:${PORT}`);
