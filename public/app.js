@@ -126,6 +126,30 @@ const Pulsive = (() => {
     motion.init();
   }
 
+  /* Theme. The head script has already set data-theme; this only handles the
+     toggle, and follows the OS while the visitor has not chosen for themselves. */
+  const themeButton = document.querySelector("[data-theme-toggle]");
+  if (themeButton) {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = (dark) => {
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      themeButton.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} theme`);
+    };
+    const current = () => document.documentElement.getAttribute("data-theme") === "dark";
+    apply(current());
+    themeButton.addEventListener("click", () => {
+      const dark = !current();
+      apply(dark);
+      try { localStorage.setItem("pulsive.theme", dark ? "dark" : "light"); } catch { /* private mode */ }
+    });
+    // Only track the OS while nothing is stored, so it never fights the toggle.
+    media.addEventListener("change", (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem("pulsive.theme"); } catch { /* ignore */ }
+      if (!saved) apply(e.matches);
+    });
+  }
+
   /* The nav links collapse behind a toggle on narrow screens. */
   const navToggle = document.querySelector("[data-nav-toggle]");
   if (navToggle) {
