@@ -42,7 +42,11 @@ const LGAS = (() => {
   }
 })();
 
-const NIGERIAN_STATES = LGAS[Object.keys(LGAS)[0]] ? Object.keys(LGAS) : FALLBACK_STATES;
+// lgas.json is keyed by state in file order, which is not alphabetical, so sort
+// before the list reaches any dropdown.
+const NIGERIAN_STATES = (LGAS[Object.keys(LGAS)[0]] ? Object.keys(LGAS) : FALLBACK_STATES)
+  .slice()
+  .sort((a, b) => a.localeCompare(b, "en"));
 
 /* ------------------------------------------------------------ rate limit --- */
 
@@ -684,9 +688,9 @@ const routes = {
     const db = load();
     const open = db.requests.filter((r) => r.status === "open");
     return {
-      donors: db.donors.length + 12398,
-      hospitals: db.hospitals.filter((h) => h.status === "verified").length + 84,
-      states: 31,
+      donors: db.donors.length,
+      hospitals: db.hospitals.filter((h) => h.status === "verified").length,
+      states: NIGERIAN_STATES.length,
       openRequests: open.length,
       unitsNeeded: open.reduce((sum, r) => sum + (r.units - r.unitsFulfilled), 0),
     };
@@ -1215,7 +1219,6 @@ function publicRequest(r) {
     id: r.id,
     hospitalId: r.hospitalId,
     hospitalName: r.hospitalName,
-    patientName: r.patientName,
     patientVerified: !!r.patientVerified,
     bloodType: r.bloodType,
     units: r.units,
@@ -1227,7 +1230,6 @@ function publicRequest(r) {
     status: r.status,
     createdAt: r.createdAt,
     postedAgo: timeAgo(r.createdAt),
-    responses: r.responses,
   };
 }
 

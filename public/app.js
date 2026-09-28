@@ -126,6 +126,20 @@ const Pulsive = (() => {
     motion.init();
   }
 
+  /* The nav links collapse behind a toggle on narrow screens. */
+  const navToggle = document.querySelector("[data-nav-toggle]");
+  if (navToggle) {
+    const nav = document.getElementById(navToggle.getAttribute("aria-controls"));
+    const setOpen = (open) => {
+      nav.classList.toggle("is-open", open);
+      navToggle.setAttribute("aria-expanded", String(open));
+    };
+    navToggle.addEventListener("click", () => setOpen(!nav.classList.contains("is-open")));
+    nav.addEventListener("click", (e) => {
+      if (e.target.closest("a")) setOpen(false);
+    });
+  }
+
   const api = async (path, options = {}) => {
     const res = await fetch(path, {
       headers: { "Content-Type": "application/json" },
@@ -280,9 +294,15 @@ const Pulsive = (() => {
         if (el) {
           el.hidden = false;
           el.className = "demo-banner";
-          el.innerHTML = `<strong>Demo mode.</strong> No verification provider key is set, so
-            identity checks run against sample records, not the real NIMC register.
-            Any NIN you enter here will be reported as not found.`;
+          // Hospitals are checked against CAC, not NIMC, so the wording follows
+          // what the page actually asks for.
+          el.innerHTML = el.dataset.demoEntity === "cac"
+            ? `<strong>Demo mode.</strong> No verification provider key is set, so hospital
+              licence checks run against sample records, not the real CAC register.
+              Any registration number you enter here will be reported as not found.`
+            : `<strong>Demo mode.</strong> No verification provider key is set, so
+              identity checks run against sample records, not the real NIMC register.
+              Any NIN you enter here will be reported as not found.`;
         }
       }
       return verifyConfig;
@@ -536,7 +556,7 @@ const Pulsive = (() => {
         el.dataset.suffix = suffix;
         el.textContent = "0" + suffix;
       };
-      setCount("statDonors", s.donors, "+");
+      setCount("statDonors", s.donors, "");
       setCount("statHospitals", s.hospitals, "");
       setCount("statStates", s.states, "");
       const open = document.getElementById("openCount");
@@ -546,16 +566,19 @@ const Pulsive = (() => {
     } catch { /* stats are decorative, keep the fallback markup */ }
   }
 
+  /** "Oyo" reads as "Oyo State"; "FCT - Abuja" already names its own region. */
+  const stateLabel = (s) => (s.includes("-") ? s : `${s} State`);
+
   function requestCard(r, { showRespond = false, donorId = null } = {}) {
     const el = document.createElement("article");
     el.className = "req";
     el.innerHTML = `
       <span class="badge ${urgencyBadge[r.urgency] || ""}">${escapeHtml(urgencyLabel[r.urgency] || r.urgency)} &middot; ${escapeHtml(r.bloodType)}</span>
       <h3>${escapeHtml(r.hospitalName)}</h3>
-      <p class="where">${escapeHtml(r.state)} state &middot; ${escapeHtml(r.postedAgo)}</p>
+      <p class="where">${escapeHtml(stateLabel(r.state))} &middot; ${escapeHtml(r.postedAgo)}</p>
       ${r.notes ? `<p class="notes">${escapeHtml(r.notes)}</p>` : ""}
       <div class="foot">
-        <span class="units">${r.unitsNeeded} unit${r.unitsNeeded === 1 ? "" : "s"} needed<small>${r.unitsFulfilled} of ${r.units} pledged</small></span>
+        <span class="units">${r.unitsNeeded} unit${r.unitsNeeded === 1 ? "" : "s"} still needed${r.unitsFulfilled ? `<small>${r.unitsFulfilled} of ${r.units} already pledged</small>` : ""}</span>
         ${showRespond ? `<button class="btn btn-primary" data-respond="${r.id}">I can donate</button>` : ""}
       </div>`;
     if (showRespond) {
@@ -680,5 +703,5 @@ const Pulsive = (() => {
     return el ? el.textContent.trim() : "";
   };
 
-  return { api, escapeHtml, store, loadMeta, loadVerifyConfig, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, motion, buildDob, dobValue, bindLga, ticketStore, renderChecks, currentPosition, verifyIdentity, verifyHospitalRecord, verifyLocation, bindIdentityCheck, bindLocationCheck, bindHospitalCheck };
+  return { api, escapeHtml, store, loadMeta, loadVerifyConfig, loadStats, renderRequestBoard, requestCard, toast, wireForm, selectedBloodType, urgencyLabel, stateLabel, motion, buildDob, dobValue, bindLga, ticketStore, renderChecks, currentPosition, verifyIdentity, verifyHospitalRecord, verifyLocation, bindIdentityCheck, bindLocationCheck, bindHospitalCheck };
 })();

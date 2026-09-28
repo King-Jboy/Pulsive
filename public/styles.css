@@ -61,6 +61,7 @@ a { color: var(--crimson); }
 .nav .links a { color: var(--ink); text-decoration: none; font-weight: 500; }
 .nav .links a:hover { color: var(--crimson); }
 .nav .spacer { flex: 1; }
+.nav .nav-toggle { display: none; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 22px; }
 .mark {
   width: 38px; height: 38px; border-radius: 11px; background: var(--crimson);
@@ -406,7 +407,16 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
   .section { padding: 56px 0; }
   .section h2 { font-size: 30px; }
   .row { grid-template-columns: 1fr; }
+  /* Nav collapses to a toggle; the panel is the same markup, just stacked. */
+  .nav { flex-wrap: wrap; height: auto; }
   .nav .links { display: none; }
+  .nav .links.is-open {
+    display: flex; flex-direction: column; gap: 0;
+    width: 100%; margin-left: 0;
+    border-top: 1px solid var(--sand);
+  }
+  .nav .links.is-open a { padding: 14px 0; border-bottom: 1px solid var(--sand); }
+  .nav .nav-toggle { display: inline-flex; }
   .board { grid-template-columns: 1fr; }
 }
 
@@ -415,11 +425,11 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
 
   /* Nav: sticky, and one primary action instead of two competing ones. */
   .nav {
-    position: sticky; top: 0; z-index: 20; height: 64px;
+    position: sticky; top: 0; z-index: 20; min-height: 64px; height: auto;
+    padding-top: 10px; padding-bottom: 10px;
     background: rgba(250, 247, 244, 0.92);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
-  .nav > .btn-ghost { display: none; }
   .nav .mark { width: 34px; height: 34px; border-radius: 10px; }
   .nav .brand { font-size: 20px; }
   .nav .btn { padding: 12px 18px; }
@@ -509,3 +519,13 @@ select:disabled, .field select:disabled { background-color: #f3efeb; color: var(
   margin-bottom: 8px;
 }
 .legal-alert strong { display: block; margin-bottom: 4px; font-family: var(--display); }
+
+/* ------------------------------------------------------------- print --- */
+/* Scroll-reveal hides sections until they enter the viewport, so anything the
+   observer never reached would print blank. Print what the reader cannot see. */
+@media print {
+  .js .will-reveal { opacity: 1 !important; transform: none !important; }
+  .nav { position: static; }
+  .nav .links { display: flex !important; }
+  .nav-toggle { display: none !important; }
+}
