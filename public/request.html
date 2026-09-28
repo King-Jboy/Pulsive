@@ -21,6 +21,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
 
 <header class="nav wrap">
   <a class="brand" href="/">
@@ -41,7 +42,7 @@
   <a class="btn btn-primary" href="/donor.html">Register</a>
 </header>
 
-<main class="form-page">
+<main id="main" class="form-page">
   <form class="form-card" id="requestForm" novalidate>
     <h1>Request blood</h1>
     <p class="sub">For patients and families. Register with the patient&rsquo;s NIN and we alert matching donors near the hospital.</p>
@@ -108,17 +109,48 @@
 </main>
 
 <div class="clinical-boundary">
-  <div class="wrap">
-    <strong>Pulsive coordinates donors. It does not make medical decisions.</strong>
-    Donor screening, eligibility, blood group matching and the donation itself are carried
-    out only by licensed Blood Establishments and registered health practitioners. Pulsive is
-    a notification and coordination service, not a medical device, and it never determines
-    whether a person is fit to donate.
+  <div class="wrap boundary-inner">
+    <span class="boundary-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.4-7-9.4A4.2 4.2 0 0 1 12 8.6a4.2 4.2 0 0 1 7 3c0 5-7 9.4-7 9.4z"/><path d="M9.5 11.5h5M12 9v5"/></svg>
+    </span>
+    <div class="boundary-copy">
+      <p class="boundary-lead">Pulsive coordinates donors. It does not make medical decisions.</p>
+      <p class="boundary-body">Donor screening, eligibility, blood group matching and the donation itself are carried out only by licensed Blood Establishments and registered health practitioners. Pulsive is a notification and coordination service, not a medical device, and it never determines whether a person is fit to donate.</p>
+      <p class="boundary-note">Requests are visible to verified donors of the matching type</p>
+    </div>
   </div>
 </div>
 
-<footer class="footer"><div class="wrap row"><strong>Pulsive</strong><span>Requests are visible to verified donors of the matching type</span><span><a href="/privacy.html">Privacy notice</a></span>
-    <span>&copy; 2026 Pulsive Health</span></div></footer>
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/">
+          <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+          Pulsive
+        </a>
+        <p class="footer-tagline">Give blood. Save a life in Nigeria.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <div class="footer-col">
+          <h2 class="footer-col-title">Donors</h2>
+          <a href="/donor.html">Become a donor</a>
+          <a href="/requests.html">Find blood</a>
+        </div>
+        <div class="footer-col">
+          <h2 class="footer-col-title">Hospitals</h2>
+          <a href="/hospital.html">Register your hospital</a>
+          <a href="/request.html">Request blood</a>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-meta">
+      <span>Lagos &middot; Abuja &middot; Kano &middot; Port Harcourt</span>
+      <span class="footer-meta-links"><a href="/privacy.html">Privacy notice</a></span>
+      <span>&copy; 2026 Pulsive Health</span>
+    </div>
+  </div>
+</footer>
 
 <script src="/app.js?v=muhmdgr8"></script>
 <script>

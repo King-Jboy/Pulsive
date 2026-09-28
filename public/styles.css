@@ -17,6 +17,13 @@
      opposite directions, so the panel colour is its own constant. */
   --crimson-solid: #be123c;
   --success-tint: #e6f4ec;
+  --success-ink: #085c39;
+  --warn-tint: #fdf3e3;
+  --warn-ink: #7a4c0d;
+  --warn-edge: #e0a33c;
+  /* Translucent paper for the sticky mobile nav; the dark theme needs its own
+     or a cream bar sits over dark content. */
+  --glass: rgba(250, 247, 244, 0.92);
 
   /* The stats band and the hospital path card sit on a near-black panel in
      both themes, so they cannot borrow --ink: that flips with the text. */
@@ -53,8 +60,14 @@
   --crimson-tint: #3d1622;
   --green: #4ade9b;
   --success-tint: #123526;
+  --success-ink: #6ee7a8;
+  --warn-tint: #3a2a12;
+  --warn-ink: #f0c274;
+  --warn-edge: #a97c2a;
 
   --crimson-solid: #be123c;
+
+  --glass: rgba(20, 16, 15, 0.92);
 
   --contrast-bg: #0a0708;
   --contrast-ink: #ffffff;
@@ -88,6 +101,15 @@ a { color: var(--crimson); }
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Keyboard users otherwise tab through the whole nav on every page. */
+.skip-link {
+  position: absolute; left: -9999px; top: 0; z-index: 100;
+  background: var(--crimson-solid); color: #fff;
+  padding: 13px 20px; border-radius: 0 0 var(--radius-input) 0;
+  font-weight: 600; font-size: 15px; text-decoration: none;
+}
+.skip-link:focus { left: 0; }
 
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 
@@ -161,7 +183,12 @@ a { color: var(--crimson); }
   background: var(--surface); border: 1px solid var(--sand); border-radius: 20px;
   padding: 28px; box-shadow: var(--shadow-card);
 }
-.request-card h3 { font-size: 22px; margin: 14px 0 8px; }
+/* Not a heading: the whole hero visual is aria-hidden decorative, and an
+   empty <h3> before the fetch resolves was an h1->h3 skip in the outline. */
+.request-card-title {
+  font-family: var(--display); font-size: 22px; font-weight: 700;
+  color: var(--ink); margin: 14px 0 8px; line-height: 1.25;
+}
 .request-card p { color: var(--ink-soft); margin: 0 0 14px; font-size: 15px; }
 .meta { display: flex; gap: 16px; font-size: 14px; margin-bottom: 20px; }
 .meta strong { font-weight: 600; }
@@ -290,8 +317,6 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
 .table th { font-weight: 600; background: var(--sand); border-top: 0; }
 
 /* ---------------------------------------------------------- footer --- */
-.footer { border-top: 1px solid var(--sand); padding: 28px 0; margin-top: 40px; }
-.footer .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; color: var(--ink-soft); font-size: 14px; }
 
 /* ------------------------------------------------------- verification --- */
 .tabs { display: flex; gap: 6px; margin-bottom: 16px; background: var(--sand); padding: 4px; border-radius: var(--radius-pill); }
@@ -308,8 +333,8 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
 
 .verify-panel { margin-top: 14px; padding: 16px; border-radius: var(--radius-input); font-size: 14px; }
 .verify-panel[hidden] { display: none; }
-.verify-panel.ok { background: #e6f4ec; color: #085c39; }
-.verify-panel.warn { background: #fdf3e3; color: #8a5311; }
+.verify-panel.ok { background: var(--success-tint); color: var(--success-ink); }
+.verify-panel.warn { background: var(--warn-tint); color: var(--warn-ink); }
 .verify-panel.err { background: var(--crimson-tint); color: var(--crimson); }
 .verify-title { font-family: var(--display); font-weight: 600; margin: 0 0 10px; }
 .verify-note { margin: 10px 0 0; font-size: 12px; opacity: 0.85; }
@@ -326,15 +351,72 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
 
 /* Pulsive is a coordination layer, never a clinical one. The research on the
    National Blood Service Commission Act made this the single most effective
-   risk mitigation available, so it is stated plainly rather than buried. */
+   risk mitigation available, so it is stated plainly rather than buried.
+
+   It leads the footer because on this product it is the trust signal, not
+   fine print. Icon and lead give it a reading position the old wall of 13px
+   text never had. */
 .clinical-boundary {
   border-top: 1px solid var(--sand);
-  background: #f6f2ee;
-  padding: 28px 0;
-  font-size: 13px;
-  color: var(--ink-soft);
+  background: var(--sand);
+  padding: 36px 0;
 }
-.clinical-boundary strong { color: var(--ink); font-family: var(--display); }
+.boundary-inner { display: flex; align-items: flex-start; gap: 18px; }
+.boundary-mark {
+  flex: none; width: 40px; height: 40px; border-radius: 12px;
+  display: grid; place-items: center;
+  background: var(--surface); color: var(--crimson);
+  border: 1px solid var(--sand-deep);
+}
+.boundary-mark svg { width: 21px; height: 21px; }
+.boundary-copy { max-width: 78ch; }
+.boundary-lead {
+  font-family: var(--display); font-size: 17px; font-weight: 600;
+  color: var(--ink); margin: 0 0 8px; line-height: 1.35;
+}
+.boundary-body { font-size: 14px; line-height: 1.65; color: var(--ink-soft); margin: 0; }
+/* Per-page reassurance: hashed NINs, hashed licence IDs, request visibility. */
+.boundary-note {
+  font-size: 13px; color: var(--crimson); margin: 10px 0 0;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.boundary-note::before {
+  content: ""; width: 5px; height: 5px; border-radius: 50%;
+  background: currentColor; flex: none;
+}
+
+/* ------------------------------------------------------------- footer --- */
+/* Three tiers with deliberate rhythm: brand and navigation, then a quiet meta
+   rail. The old single row gave all four items equal weight and no path. */
+.footer { border-top: 1px solid var(--sand); background: var(--paper); padding: 56px 0 28px; }
+.footer-top {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 40px; align-items: start;
+  padding-bottom: 36px;
+}
+.footer-brand .brand { margin-bottom: 12px; }
+.footer-tagline { font-size: 15px; color: var(--ink-soft); margin: 0; max-width: 30ch; }
+
+.footer-nav { display: flex; gap: 64px; }
+.footer-col { display: flex; flex-direction: column; gap: 10px; }
+.footer-col-title {
+  font-family: var(--body); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-soft); margin: 0 0 4px;
+}
+.footer-col a {
+  color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500;
+  transition: color 0.18s ease;
+}
+.footer-col a:hover { color: var(--crimson); }
+
+.footer-meta {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 12px 24px; padding-top: 22px;
+  border-top: 1px solid var(--sand);
+  font-size: 13px; color: var(--ink-soft);
+}
+.footer-meta-links { margin-left: auto; }
 
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .page-title { font-family: var(--display); font-size: 40px; letter-spacing: -0.01em; margin: 0 0 8px; }
@@ -406,26 +488,40 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   .js .will-reveal {
     opacity: 0;
     transform: translateY(26px);
-    transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out);
+    /* 400ms, not 700ms: a section arriving while the previous one is still
+       settling reads as lag rather than as a cascade. */
+    transition: opacity 0.4s var(--ease-out), transform 0.4s var(--ease-out);
     transition-delay: var(--reveal-delay, 0s);
   }
   .js .will-reveal.is-in { opacity: 1; transform: none; }
 
   /* 4. Feedback: cards lift, buttons press, chips confirm a choice. */
-  .req { transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out), border-color 0.35s ease; }
+  /* Card hover is seen tens of times a session, so it runs at UI speed
+     rather than the 0.35s it used to take. */
+  .req { transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s ease; }
   .req:hover { transform: translateY(-4px); box-shadow: var(--shadow-card); border-color: var(--sand-deep); }
   .btn { transition: transform 0.14s var(--ease-out), background 0.2s ease, border-color 0.2s ease; }
   .btn:hover { transform: translateY(-2px); }
-  .btn:active { transform: translateY(1px) scale(0.99); }
-  .chip { transition: transform 0.18s var(--ease-out), background 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
+  /* One press state for every motion setting. 0.99 was too small to feel. */
+  .btn:active { transform: scale(0.97); }
+  .chip { transform: scale(1); transition: transform 0.18s var(--ease-out), background 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
   .chip:hover { transform: translateY(-2px); }
-  .chip[aria-pressed="true"] { animation: pop 0.32s var(--ease-out); }
+  /* A transition, not a keyframe: picking one chip then another retargets
+     smoothly instead of restarting a pop from zero. */
+  .chip[aria-pressed="true"] { transform: scale(1.04); }
   .notice:not([hidden]) { animation: rise 0.4s var(--ease-out) both; }
-  #toast:not([hidden]) { animation: toastIn 0.35s var(--ease-out) both; }
   .nav a, .links a { transition: color 0.2s ease; }
 
   /* 5. Live state only: an open request is a real, changing fact, so its
-     urgency badge breathes. Nothing else loops. */
+     urgency badge breathes. Nothing else loops.
+     The ring is a static box-shadow on a pseudo-element and only its opacity
+     is animated, so the loop stays on the compositor instead of repainting. */
+  .req .badge:not(.neutral) { position: relative; }
+  .req .badge:not(.neutral)::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    box-shadow: 0 0 0 5px rgba(190, 18, 60, 0.14);
+    opacity: 0; pointer-events: none;
+  }
   .req .badge:not(.neutral) { animation: breathe 3.2s ease-in-out 1.2s infinite; }
 }
 
@@ -433,7 +529,7 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
 @keyframes cardIn { from { opacity: 0; transform: translateY(28px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes dropIn { from { opacity: 0; transform: translateY(-24px) scale(0.9); } to { opacity: 1; transform: none; } }
 @keyframes blobIn { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: none; } }
-@keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
 
 /* Ambient loops. Each is a small, alternating displacement that starts and
    ends at rest, so `alternate` produces a continuous sway with no seam. The
@@ -445,10 +541,16 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   from { transform: translate(0, 0) scale(1); }
   to { transform: translate(-14px, 10px) scale(1.045); }
 }
-@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* Toast: a transition rather than a keyframe. Toasts arrive in bursts and a
+   second one must retarget mid-flight, not restart from zero. */
+#toast {
+  transition: transform 200ms var(--ease-out, ease), opacity 200ms var(--ease-out, ease);
+}
+#toast[hidden] { opacity: 0; transform: translateY(16px); }
+#toast:not([hidden]) { opacity: 1; transform: none; }
 @keyframes breathe {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(190, 18, 60, 0); }
-  50% { box-shadow: 0 0 0 5px rgba(190, 18, 60, 0.12); }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 
 /* --------------------------------------------------------- responsive --- */
@@ -475,6 +577,9 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   .nav .links.is-open a { padding: 14px 0; border-bottom: 1px solid var(--sand); }
   .nav .nav-toggle { display: inline-flex; }
   .board { grid-template-columns: 1fr; }
+  /* Footer: navigation stops competing with the brand for the first row. */
+  .footer-top { grid-template-columns: 1fr; gap: 32px; }
+  .footer-nav { gap: 48px; }
 }
 
 @media (max-width: 720px) {
@@ -484,7 +589,7 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   .nav {
     position: sticky; top: 0; z-index: 20; min-height: 64px; height: auto;
     padding-top: 10px; padding-bottom: 10px;
-    background: rgba(250, 247, 244, 0.92);
+    background: var(--glass);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
   .nav .mark { width: 34px; height: 34px; border-radius: 10px; }
@@ -517,7 +622,16 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   .stats .num { font-size: 32px; }
   .stats .lbl { font-size: 13px; }
   .stats .grid { gap: 12px; }
-  .footer .row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .footer { padding: 40px 0 24px; }
+  .footer-top { gap: 28px; padding-bottom: 28px; }
+  .footer-nav { gap: 36px; }
+  .footer-col a { min-height: 44px; display: inline-flex; align-items: center; }
+  .footer-meta { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .footer-meta-links { margin-left: 0; }
+  .boundary-inner { gap: 14px; }
+  .boundary-mark { width: 34px; height: 34px; border-radius: 10px; }
+  .boundary-mark svg { width: 18px; height: 18px; }
+  .boundary-lead { font-size: 16px; }
   .req .foot { flex-direction: column; align-items: stretch; gap: 12px; }
   .req .foot .btn { width: 100%; }
 }
@@ -541,15 +655,23 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
   .btn:hover, .chip:hover { transform: none; }
 }
 
+/* Reduced motion: stop the decorative movement, but keep the transitions that
+   carry state (a chip confirming, a panel opening, a toast arriving). A blanket
+   0.001ms kill on * removes that feedback along with the ambience. */
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  .blob, .droplet, .request-card, .donor-chip, .js .request-card .badge,
+  .req .badge:not(.neutral), .skeleton {
+    animation: none !important;
+  }
+  .js .will-reveal { transition: none !important; transform: none !important; }
+  html { scroll-behavior: auto; }
 }
 
 /* Demo mode: make it impossible to mistake a sample lookup for a real check. */
 .demo-banner {
-  border: 1.5px solid #e0a33c;
-  background: #fdf3e3;
-  color: #7a4c0d;
+  border: 1.5px solid var(--warn-edge);
+  background: var(--warn-tint);
+  color: var(--warn-ink);
   border-radius: var(--radius-input);
   padding: 14px 16px;
   font-size: 14px;
@@ -568,9 +690,9 @@ select:disabled, .field select:disabled { background-color: var(--sand); color: 
 .legal li { margin-bottom: 8px; }
 .legal strong { font-weight: 600; }
 .legal-alert {
-  border: 1.5px solid #e0a33c;
-  background: #fdf3e3;
-  color: #7a4c0d;
+  border: 1.5px solid var(--warn-edge);
+  background: var(--warn-tint);
+  color: var(--warn-ink);
   border-radius: var(--radius-input);
   padding: 18px 20px;
   font-size: 14px;

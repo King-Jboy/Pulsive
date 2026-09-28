@@ -663,8 +663,11 @@ const Pulsive = (() => {
       el = document.createElement("div");
       el.id = "toast";
       el.className = "notice";
+      // Centred with auto margins, not translateX(-50%): the toast animates on
+      // transform, and an inline transform would beat the stylesheet.
       Object.assign(el.style, {
-        position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)",
+        position: "fixed", bottom: "24px", left: "0", right: "0",
+        margin: "0 auto", width: "fit-content",
         boxShadow: "0 16px 48px rgba(26,21,23,.16)", zIndex: "50", maxWidth: "90vw",
       });
       document.body.appendChild(el);
