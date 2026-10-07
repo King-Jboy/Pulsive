@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Blood Matching Logic Simulation | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<script>document.documentElement.classList.add("js")</script>
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("pulsive.theme");
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+<link rel="stylesheet" href="/styles.css?v=dash1" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="global-dev-banner" role="status">
+    <span class="global-dev-badge"><span class="dev-pulse-dot"></span>In Development</span>
+    <span class="global-dev-text"><strong>Development Preview:</strong> Pulsive is actively in development. Clinical listings and donor records in this preview environment use pseudonyms for testing. In an active emergency, contact 112 / 122 or visit your nearest hospital. <a href="/privacy.html">Privacy &amp; Compliance Notice</a></span>
+  </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <nav class="links" id="site-nav" aria-label="Main">
+    <a href="/requests.html">Find blood</a>
+    <a href="/donor-dashboard.html">Donor Portal</a>
+    <a href="/hospital-dashboard.html">Hospital Portal</a>
+    <a href="/simulation.html" style="color:var(--crimson);font-weight:600;">Matching Simulator</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="btn btn-ghost nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav">Menu</button>
+  <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme">
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 1.6v2.8M12 19.6v2.8M1.6 12h2.8M19.6 12h2.8M4.6 4.6l2 2M17.4 17.4l2 2M19.4 4.6l-2 2M6.6 17.4l-2 2"/></svg>
+  </button>
+  <a class="btn btn-primary" href="/requests.html">Live Requests</a>
+</header>
+
+<main id="main" class="wrap section">
+  <div class="dash-header">
+    <div>
+      <h1 class="page-title" style="margin-bottom:6px;">Blood Matching Logic Simulation</h1>
+      <p class="lede" style="margin:0;color:var(--ink-soft);">Demonstrating clinically accurate ABO/Rh compatibility, multi-tier geographic ranking, and escalation fan-out.</p>
+    </div>
+  </div>
+
+  <!-- Interactive Compatibility Matrix Section -->
+  <section style="margin-bottom:48px;">
+    <h2 style="font-size:22px;margin-bottom:12px;">1. Interactive ABO & Rh(D) Compatibility Matrix</h2>
+    <p style="font-size:15px;color:var(--ink-soft);margin-bottom:16px;">
+      Click any blood type below to inspect safe donor-recipient pairings. Red blood cell compatibility requires that donor erythrocytes do not trigger host plasma antibodies.
+    </p>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;" id="matrixTypeChips">
+      <!-- Chips populated by JS -->
+    </div>
+
+    <!-- Active Biology Info Card -->
+    <div class="profile-card" id="bioCard" style="margin-bottom:20px;padding:20px;">
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div class="blood-avatar" id="bioAvatar">O-</div>
+        <div>
+          <h3 id="bioTitle" style="margin:0 0 4px;font-size:18px;">Type O- (Universal Red Cell Donor)</h3>
+          <p id="bioDetails" style="margin:0;font-size:14px;color:var(--ink-soft);">
+            Antigens: None &middot; Antibodies: Anti-A, Anti-B &middot; Rh: Negative &middot; Prevalence in Nigeria: ~1.5%
+          </p>
+        </div>
+      </div>
+      <div id="bioPairingPill" style="display:flex;gap:10px;flex-wrap:wrap;">
+        <span class="badge" style="background:var(--success-tint);color:var(--success-ink);">Can donate to all 8 blood types</span>
+      </div>
+    </div>
+
+    <div class="matrix-container">
+      <table class="matrix-table" id="compatibilityTable">
+        <thead>
+          <tr>
+            <th style="text-align:left;">Donor &#8595; \ Recipient &#8594;</th>
+            <th>O-</th><th>O+</th><th>A-</th><th>A+</th><th>B-</th><th>B+</th><th>AB-</th><th>AB+</th>
+          </tr>
+        </thead>
+        <tbody id="matrixBody">
+          <!-- Populated by JS -->
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Simulation Runner Section -->
+  <section style="margin-bottom:48px;">
+    <h2 style="font-size:22px;margin-bottom:12px;">2. Simulation Scenarios & Workbench</h2>
+    <p style="font-size:15px;color:var(--ink-soft);margin-bottom:20px;">
+      Select a clinical scenario in Nigeria or configure a custom emergency request to watch Pulsive's matching algorithm in action.
+    </p>
+
+    <!-- Scenario Cards -->
+    <div class="scenario-picker" id="scenarioList">
+      <!-- Populated by JS -->
+    </div>
+
+    <!-- Custom Config Expander -->
+    <details style="margin-bottom:24px;background:var(--surface);border:1px solid var(--sand-deep);border-radius:var(--radius-card);padding:16px;">
+      <summary style="font-weight:600;cursor:pointer;font-family:var(--display);">⚙ Configure Custom Simulation Parameters</summary>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:16px;margin-top:16px;">
+        <div class="field">
+          <label for="customBloodType">Patient Blood Type</label>
+          <select id="customBloodType">
+            <option value="O-">O- (Universal Donor)</option>
+            <option value="O+" selected>O+</option>
+            <option value="A-">A-</option>
+            <option value="A+">A+</option>
+            <option value="B-">B-</option>
+            <option value="B+">B+</option>
+            <option value="AB-">AB- (Rarest)</option>
+            <option value="AB+">AB+ (Universal Recipient)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="customUnits">Units Needed</label>
+          <input type="number" id="customUnits" min="1" max="10" value="2" />
+        </div>
+        <div class="field">
+          <label for="customState">Hospital State</label>
+          <select id="customState">
+            <option value="Lagos" selected>Lagos</option>
+            <option value="Oyo">Oyo</option>
+            <option value="FCT - Abuja">FCT - Abuja</option>
+            <option value="Kano">Kano</option>
+            <option value="Rivers">Rivers</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="customUrgency">Urgency</label>
+          <select id="customUrgency">
+            <option value="critical" selected>Critical (Trauma / OR)</option>
+            <option value="week">This Week (Sub-acute)</option>
+            <option value="scheduled">Scheduled (Elective)</option>
+          </select>
+        </div>
+      </div>
+    </details>
+
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:32px;">
+      <button class="btn btn-primary" id="btnRunSimulation" style="padding:14px 28px;font-size:16px;">
+        ▶ Run Matching Simulation
+      </button>
+      <span id="simStatus" style="font-size:14px;color:var(--ink-soft);font-weight:500;">Ready to execute.</span>
+    </div>
+
+    <!-- Multi-stage Execution Visualizer -->
+    <h3 style="font-size:18px;margin-bottom:16px;">3. Step-by-Step Algorithm Execution Pipeline</h3>
+    <div class="sim-pipeline">
+      <!-- Stage 1 -->
+      <div class="sim-stage" id="stage1">
+        <div class="sim-stage-header">
+          <div class="sim-stage-title">
+            <span class="sim-num">1</span>
+            <span>Request Ingestion & Identity Gate</span>
+          </div>
+          <span class="badge neutral" id="badgeStage1">Awaiting</span>
+        </div>
+        <p style="margin:0;font-size:14px;color:var(--ink-soft);" id="descStage1">
+          Validates patient NIN via NIMC/Dojah ticket; verifies hospital licensing.
+        </p>
+      </div>
+
+      <!-- Stage 2 -->
+      <div class="sim-stage" id="stage2">
+        <div class="sim-stage-header">
+          <div class="sim-stage-title">
+            <span class="sim-num">2</span>
+            <span>ABO & Rh(D) Compatibility Engine</span>
+          </div>
+          <span class="badge neutral" id="badgeStage2">Awaiting</span>
+        </div>
+        <p style="margin:0;font-size:14px;color:var(--ink-soft);" id="descStage2">
+          Filters donor registry against biological erythrocyte compatibility rules.
+        </p>
+      </div>
+
+      <!-- Stage 3 -->
+      <div class="sim-stage" id="stage3">
+        <div class="sim-stage-header">
+          <div class="sim-stage-title">
+            <span class="sim-num">3</span>
+            <span>Proximity & Verification Guard</span>
+          </div>
+          <span class="badge neutral" id="badgeStage3">Awaiting</span>
+        </div>
+        <p style="margin:0;font-size:14px;color:var(--ink-soft);" id="descStage3">
+          Applies geographic tiers (LGA &gt; State &gt; Region) and confirms active availability.
+        </p>
+      </div>
+
+      <!-- Stage 4 -->
+      <div class="sim-stage" id="stage4">
+        <div class="sim-stage-header">
+          <div class="sim-stage-title">
+            <span class="sim-num">4</span>
+            <span>Alert Fan-Out & Escalation Ladder</span>
+          </div>
+          <span class="badge neutral" id="badgeStage4">Awaiting</span>
+        </div>
+        <p style="margin:0;font-size:14px;color:var(--ink-soft);" id="descStage4">
+          Models multi-channel broadcast (Rung 0: Immediate SMS &rarr; Rung 1: WhatsApp &rarr; Rung 2: Automated Voice).
+        </p>
+      </div>
+
+      <!-- Stage 5 -->
+      <div class="sim-stage" id="stage5">
+        <div class="sim-stage-header">
+          <div class="sim-stage-title">
+            <span class="sim-num">5</span>
+            <span>Donor Responses & Fulfillment</span>
+          </div>
+          <span class="badge neutral" id="badgeStage5">Awaiting</span>
+        </div>
+        <p style="margin:0;font-size:14px;color:var(--ink-soft);" id="descStage5">
+          Simulates real donor pledge arrivals and tracking units fulfilled to completion.
+        </p>
+        <div id="simPledgesContainer" style="margin-top:12px;display:none;"></div>
+      </div>
+    </div>
+
+    <!-- Live Execution Logs -->
+    <div style="margin-top:32px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="font-size:16px;margin:0;">Live Simulation Execution Trace</h3>
+        <button class="btn btn-ghost" id="btnClearLogs" style="font-size:12px;padding:4px 8px;">Clear Log</button>
+      </div>
+      <div class="log-stream" id="logStream">
+        <div class="log-entry"><span class="log-tag INGESTION">[READY]</span> Simulation engine loaded. Select a scenario and click Run.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="clinical-boundary">
+  <div class="wrap boundary-inner">
+    <span class="boundary-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.4-7-9.4A4.2 4.2 0 0 1 12 8.6a4.2 4.2 0 0 1 7 3c0 5-7 9.4-7 9.4z"/><path d="M9.5 11.5h5M12 9v5"/></svg>
+    </span>
+    <div class="boundary-copy">
+      <p class="boundary-lead">Pulsive coordinates donors. It does not make medical decisions.</p>
+      <p class="boundary-body">Donor screening, eligibility, blood group matching and the donation itself are carried out only by licensed Blood Establishments and registered health practitioners. Pulsive is a notification and coordination service, not a medical device, and it never determines whether a person is fit to donate.</p>
+    </div>
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/">
+          <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+          Pulsive
+        </a>
+        <p class="footer-tagline">Give blood. Save a life in Nigeria.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <div class="footer-col">
+          <h2 class="footer-col-title">Donors</h2>
+          <a href="/donor.html">Become a donor</a>
+          <a href="/donor-dashboard.html">Donor Dashboard</a>
+          <a href="/requests.html">Find blood</a>
+        </div>
+        <div class="footer-col">
+          <h2 class="footer-col-title">Hospitals</h2>
+          <a href="/hospital.html">Register your hospital</a>
+          <a href="/hospital-dashboard.html">Hospital Dashboard</a>
+          <a href="/simulation.html">Blood Matching Logic</a>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-meta">
+      <span>Lagos &middot; Abuja &middot; Kano &middot; Port Harcourt</span>
+      <span class="footer-meta-links"><a href="/privacy.html">Privacy notice</a></span>
+      <span>&copy; 2026 Pulsive Health</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/app.js?v=dash1"></script>
+<script>
+  const BLOOD_TYPES = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"];
+
+  const RBC_MATRIX = {
+    "O-": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
+    "O+": ["O+", "A+", "B+", "AB+"],
+    "A-": ["A-", "A+", "AB-", "AB+"],
+    "A+": ["A+", "AB+"],
+    "B-": ["B-", "B+", "AB-", "AB+"],
+    "B+": ["B+", "AB+"],
+    "AB-": ["AB-", "AB+"],
+    "AB+": ["AB+"]
+  };
+
+  const RECIPIENT_CAN_RECEIVE_FROM = {
+    "O-": ["O-"],
+    "O+": ["O-", "O+"],
+    "A-": ["O-", "A-"],
+    "A+": ["O-", "O+", "A-", "A+"],
+    "B-": ["O-", "B-"],
+    "B+": ["O-", "O+", "B-", "B+"],
+    "AB-": ["O-", "A-", "B-", "AB-"],
+    "AB+": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"]
+  };
+
+  const BIO_DATA = {
+    "O-": { antigens: "None", antibodies: "Anti-A, Anti-B", rh: "Negative", rarity: "1.5%", note: "Universal Red Cell Donor. Critically conserved for emergencies." },
+    "O+": { antigens: "Rh (D)", antibodies: "Anti-A, Anti-B", rh: "Positive", rarity: "46.5%", note: "Most prevalent blood type across Nigeria. Backbone of hospital banks." },
+    "A-": { antigens: "A", antibodies: "Anti-B", rh: "Negative", rarity: "1.2%", note: "Rare negative donor. Can safely give to A-, A+, AB-, AB+." },
+    "A+": { antigens: "A, Rh (D)", antibodies: "Anti-B", rh: "Positive", rarity: "21.0%", note: "Common blood type. Can give to A+ and AB+." },
+    "B-": { antigens: "B", antibodies: "Anti-A", rh: "Negative", rarity: "1.0%", note: "Rare negative type. Can give to B-, B+, AB-, AB+." },
+    "B+": { antigens: "B, Rh (D)", antibodies: "Anti-A", rh: "Positive", rarity: "23.0%", note: "Highly prevalent in Nigeria. Can give to B+ and AB+." },
+    "AB-": { antigens: "A, B", antibodies: "None", rh: "Negative", rarity: "0.3%", note: "Rarest blood type in Nigeria. Universal plasma donor." },
+    "AB+": { antigens: "A, B, Rh (D)", antibodies: "None", rh: "Positive", rarity: "5.5%", note: "Universal Red Cell Recipient. Can safely receive from any of the 8 types." }
+  };
+
+  let scenarios = [];
+  let selectedScenario = null;
+  let activeSelectedType = "O-";
+
+  async function initSimulation() {
+    buildMatrix();
+    selectMatrixType("O-");
+
+    try {
+      const presetData = await Pulsive.api("/api/simulation/presets");
+      scenarios = presetData.scenarios || [];
+      renderScenarios();
+    } catch {
+      scenarios = [];
+    }
+
+    document.getElementById("btnRunSimulation").addEventListener("click", runSimulationWorkflow);
+    document.getElementById("btnClearLogs").addEventListener("click", () => {
+      document.getElementById("logStream").innerHTML = "";
+    });
+  }
+
+  function buildMatrix() {
+    const tbody = document.getElementById("matrixBody");
+    tbody.innerHTML = "";
+
+    const chipsContainer = document.getElementById("matrixTypeChips");
+    chipsContainer.innerHTML = "";
+
+    BLOOD_TYPES.forEach((donor) => {
+      // Add chip
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = donor;
+      chip.setAttribute("aria-pressed", donor === "O-" ? "true" : "false");
+      chip.addEventListener("click", () => {
+        chipsContainer.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+        chip.setAttribute("aria-pressed", "true");
+        selectMatrixType(donor);
+      });
+      chipsContainer.appendChild(chip);
+
+      // Build row
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      th.textContent = donor;
+      th.style.textAlign = "left";
+      tr.appendChild(th);
+
+      BLOOD_TYPES.forEach((recipient) => {
+        const td = document.createElement("td");
+        td.className = "matrix-cell";
+        td.dataset.donor = donor;
+        td.dataset.recipient = recipient;
+
+        const isExact = donor === recipient;
+        const isCompat = RBC_MATRIX[donor].includes(recipient);
+
+        if (isExact) {
+          td.classList.add("exact");
+          td.innerHTML = "<strong>✓ Exact</strong>";
+        } else if (isCompat) {
+          td.classList.add("compat");
+          td.textContent = "✓ Safe";
+        } else {
+          td.classList.add("incompat");
+          td.textContent = "✕";
+        }
+
+        td.addEventListener("click", () => {
+          chipsContainer.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.textContent === donor)));
+          selectMatrixType(donor);
+        });
+
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  function selectMatrixType(type) {
+    activeSelectedType = type;
+    const bio = BIO_DATA[type] || {};
+
+    document.getElementById("bioAvatar").textContent = type;
+    document.getElementById("bioTitle").textContent = `Blood Group ${type}`;
+    document.getElementById("bioDetails").textContent = `Antigens: ${bio.antigens} · Antibodies: ${bio.antibodies} · Rh Factor: ${bio.rh} · Nigeria Prevalence: ${bio.rarity}`;
+
+    const canGive = RBC_MATRIX[type] || [];
+    const canReceive = RECIPIENT_CAN_RECEIVE_FROM[type] || [];
+
+    document.getElementById("bioPairingPill").innerHTML = `
+      <span class="badge" style="background:var(--success-tint);color:var(--success-ink);">Can donate RBC to: ${canGive.join(", ")}</span>
+      <span class="badge neutral">Can receive RBC from: ${canReceive.join(", ")}</span>
+      <span style="font-size:13px;color:var(--ink-soft);width:100%;margin-top:4px;">${bio.note || ''}</span>
+    `;
+
+    // Highlight matrix row
+    document.querySelectorAll(".matrix-cell").forEach((cell) => {
+      if (cell.dataset.donor === type) {
+        cell.classList.add("highlight");
+      } else {
+        cell.classList.remove("highlight");
+      }
+    });
+  }
+
+  function renderScenarios() {
+    const list = document.getElementById("scenarioList");
+    list.innerHTML = "";
+
+    scenarios.forEach((scen, idx) => {
+      const card = document.createElement("div");
+      card.className = `scenario-card ${idx === 0 ? "selected" : ""}`;
+      if (idx === 0) selectedScenario = scen;
+
+      card.innerHTML = `
+        <span class="badge ${scen.urgency === 'critical' ? '' : 'neutral'}" style="margin-bottom:8px;">
+          ${scen.urgency.toUpperCase()} &middot; Needs ${scen.bloodType} (${scen.unitsNeeded} Units)
+        </span>
+        <h3>${Pulsive.escapeHtml(scen.title)}</h3>
+        <p>${Pulsive.escapeHtml(scen.notes)}</p>
+        <div style="font-size:12px;color:var(--ink-soft);">
+          📍 <strong>${Pulsive.escapeHtml(scen.location)}</strong>
+        </div>
+      `;
+
+      card.addEventListener("click", () => {
+        document.querySelectorAll(".scenario-card").forEach((c) => c.classList.remove("selected"));
+        card.classList.add("selected");
+        selectedScenario = scen;
+        logMessage("INGESTION", `Loaded Scenario: "${scen.title}" (${scen.bloodType}, ${scen.unitsNeeded} units, ${scen.urgency})`);
+      });
+
+      list.appendChild(card);
+    });
+  }
+
+  function logMessage(stage, message) {
+    const stream = document.getElementById("logStream");
+    const entry = document.createElement("div");
+    entry.className = "log-entry";
+    const time = new Date().toLocaleTimeString("en-NG", { hour12: false });
+    entry.innerHTML = `<span style="opacity:0.6;">[${time}]</span> <span class="log-tag ${stage}">[${stage}]</span> ${Pulsive.escapeHtml(message)}`;
+    stream.appendChild(entry);
+    stream.scrollTop = stream.scrollHeight;
+  }
+
+  async function runSimulationWorkflow() {
+    const btn = document.getElementById("btnRunSimulation");
+    const status = document.getElementById("simStatus");
+    btn.disabled = true;
+    btn.textContent = "Running Simulation...";
+    status.textContent = "Executing matching algorithm pipeline...";
+
+    // Reset stages
+    for (let i = 1; i <= 5; i++) {
+      const stage = document.getElementById(`stage${i}`);
+      const badge = document.getElementById(`badgeStage${i}`);
+      stage.classList.remove("active");
+      badge.className = "badge neutral";
+      badge.textContent = "Processing...";
+    }
+    document.getElementById("simPledgesContainer").style.display = "none";
+    document.getElementById("simPledgesContainer").innerHTML = "";
+
+    const payload = {};
+    if (selectedScenario) {
+      payload.scenarioId = selectedScenario.id;
+    } else {
+      payload.customRequest = {
+        bloodType: document.getElementById("customBloodType").value,
+        unitsNeeded: Number(document.getElementById("customUnits").value),
+        state: document.getElementById("customState").value,
+        urgency: document.getElementById("customUrgency").value,
+        patientName: "Emergency Test Patient",
+        location: `${document.getElementById("customState").value} General Hospital`,
+      };
+    }
+
+    try {
+      const simResult = await Pulsive.api("/api/simulation/run", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      // Stream logs and advance visual stages with pleasant staggered pacing
+      const logs = simResult.logs || [];
+      for (let i = 0; i < logs.length; i++) {
+        const item = logs[i];
+        logMessage(item.stage, item.message);
+
+        // Update stage milestones
+        if (item.stage === "INGESTION" || item.stage === "VERIFICATION") {
+          activateStage(1, "✓ Verified");
+        } else if (item.stage === "COMPATIBILITY_ANALYSIS") {
+          activateStage(2, `✓ ${simResult.matching.exactMatches.length} Exact, ${simResult.matching.compatibleMatches.length} Compat`);
+          document.getElementById("descStage2").textContent = `Found ${simResult.matching.exactMatches.length} exact ${simResult.request.bloodType} donors and ${simResult.matching.compatibleMatches.length} compatible alternatives.`;
+        } else if (item.stage === "RANKING") {
+          activateStage(3, "✓ Proximity Ranked");
+        } else if (item.stage === "DISPATCH") {
+          activateStage(4, `✓ Alerts Dispatched (SMS/Voice)`);
+          document.getElementById("descStage4").textContent = `Ladder configured: ${simResult.escalationPlan.map((p) => `Rung ${p.rung} (${p.channel})`).join(" → ")}`;
+        } else if (item.stage === "STATUS_UPDATE") {
+          activateStage(5, simResult.isFullyMet ? "✓ 100% Fulfilled" : "Partially Met");
+        }
+
+        await new Promise((r) => setTimeout(r, 220));
+      }
+
+      // Render pledges
+      if (simResult.simulatedPledges && simResult.simulatedPledges.length > 0) {
+        const container = document.getElementById("simPledgesContainer");
+        container.style.display = "block";
+        container.innerHTML = `
+          <div class="donor-response-box" style="margin-top:10px;">
+            <h4>Simulated Responses (${simResult.fulfilledUnits} of ${simResult.request.unitsNeeded} Units Fulfilled)</h4>
+            ${simResult.simulatedPledges.map((p) => `
+              <div class="pledge-row">
+                <div>
+                  <strong>${Pulsive.escapeHtml(p.donorName)}</strong>
+                  <span class="badge ${p.matchType === 'exact' ? '' : 'neutral'}" style="font-size:11px;margin-left:6px;">${p.matchType.toUpperCase()} MATCH (${p.bloodType})</span>
+                </div>
+                <div>
+                  <span style="font-size:12px;color:var(--ink-soft);">Response after ${p.pledgedAfterSec}s</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
+
+      status.textContent = `Simulation complete: ${simResult.fulfilledUnits}/${simResult.request.unitsNeeded} units satisfied.`;
+      Pulsive.toast("Simulation executed successfully.");
+    } catch (err) {
+      status.textContent = "Simulation failed: " + err.message;
+      Pulsive.toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "▶ Run Matching Simulation";
+    }
+  }
+
+  function activateStage(stageNum, badgeText) {
+    const stage = document.getElementById(`stage${stageNum}`);
+    const badge = document.getElementById(`badgeStage${stageNum}`);
+    stage.classList.add("active");
+    badge.className = "badge ok";
+    badge.textContent = badgeText;
+  }
+
+  document.addEventListener("DOMContentLoaded", initSimulation);
+</script>
+</body>
+</html>

@@ -1,1 +1,253 @@
-{"donors":[{"id":"don_trunc
+{
+  "audit": [
+    {
+      "id": "aud_d89b3031f99f5f1f",
+      "at": "2026-10-03T00:58:10.372Z",
+      "kind": "request_status_updated",
+      "outcome": "fulfilled",
+      "reference": "req_seed_3"
+    },
+    {
+      "id": "aud_5479934c3800f67d",
+      "at": "2026-10-03T00:54:59.384Z",
+      "kind": "donor_availability",
+      "identifierHash": "715c8b0e87307d149dc52bd2acee1353c8b0b3e1cb61ca815be45497721bfabc",
+      "outcome": "available"
+    },
+    {
+      "id": "aud_b7432fb6aba82490",
+      "at": "2026-10-03T00:54:57.574Z",
+      "kind": "donor_availability",
+      "identifierHash": "715c8b0e87307d149dc52bd2acee1353c8b0b3e1cb61ca815be45497721bfabc",
+      "outcome": "paused"
+    }
+  ],
+  "donors": [
+    {
+      "id": "don_seed_1",
+      "name": "Ngozi Ihedioha (sample record)",
+      "bloodType": "O+",
+      "state": "Oyo",
+      "lga": "Ibadan North",
+      "phone": "+2348030000001",
+      "ninHash": "f8b68b1d0367446f3fcf005366d762720a16eefefb1e1417fe58eb3239f3683d",
+      "ninVerified": true,
+      "verification": {
+        "provider": "seed",
+        "reference": "SEED-0001",
+        "verifiedAt": "2026-08-02T09:10:00.000Z",
+        "verdict": "match"
+      },
+      "available": true,
+      "donations": 4,
+      "createdAt": "2026-08-02T09:12:00.000Z"
+    },
+    {
+      "id": "don_seed_2",
+      "name": "Emeka Nwosu (sample record)",
+      "bloodType": "B+",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "phone": "+2348030000002",
+      "ninHash": "0788da290bc21d9225bd48bd0945446ca3f1d779d51e226e30e9130da0010c45",
+      "ninVerified": true,
+      "verification": {
+        "provider": "seed",
+        "reference": "SEED-0002",
+        "verifiedAt": "2026-08-19T14:38:00.000Z",
+        "verdict": "match"
+      },
+      "available": true,
+      "donations": 1,
+      "createdAt": "2026-08-19T14:40:00.000Z"
+    },
+    {
+      "id": "don_seed_3",
+      "name": "Amina Chioma Okafor (Universal Donor)",
+      "bloodType": "O-",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "phone": "+2348030000003",
+      "ninHash": "715c8b0e87307d149dc52bd2acee1353c8b0b3e1cb61ca815be45497721bfabc",
+      "ninVerified": true,
+      "verification": {
+        "provider": "seed",
+        "reference": "SEED-0003",
+        "verifiedAt": "2026-08-25T11:20:00.000Z",
+        "verdict": "match"
+      },
+      "available": true,
+      "donations": 5,
+      "createdAt": "2026-08-25T11:22:00.000Z"
+    },
+    {
+      "id": "don_seed_4",
+      "name": "Bola Ayodele Adeyemi",
+      "bloodType": "A+",
+      "state": "Lagos",
+      "lga": "Surulere",
+      "phone": "+2348030000004",
+      "ninHash": "0e0b01ab8282f356f10a6f5a3abf8c74d1c9554bfffd00e7a614152ed69a7db7",
+      "ninVerified": true,
+      "verification": {
+        "provider": "seed",
+        "reference": "SEED-0004",
+        "verifiedAt": "2026-09-01T08:15:00.000Z",
+        "verdict": "match"
+      },
+      "available": true,
+      "donations": 2,
+      "createdAt": "2026-09-01T08:18:00.000Z"
+    },
+    {
+      "id": "don_seed_5",
+      "name": "Ibrahim Danjuma",
+      "bloodType": "AB-",
+      "state": "FCT - Abuja",
+      "lga": "Abuja Municipal",
+      "phone": "+2348030000005",
+      "ninHash": "fd8a7c853a35c903f417e0c4bb65426d0715c9f652d15ba9867b1d1effffed58",
+      "ninVerified": true,
+      "verification": {
+        "provider": "seed",
+        "reference": "SEED-0005",
+        "verifiedAt": "2026-09-10T16:00:00.000Z",
+        "verdict": "match"
+      },
+      "available": true,
+      "donations": 3,
+      "createdAt": "2026-09-10T16:05:00.000Z"
+    }
+  ],
+  "hospitals": [
+    {
+      "id": "hosp_seed_1",
+      "name": "Savannah Specialist Hospital",
+      "licenseId": "MOH-OYO-00021",
+      "licenseHash": "fd5667040ea0274733ba311acda8c488c46f324b2ab64896966495341f03cb29",
+      "cacNumber": "RC 0000142",
+      "state": "Oyo",
+      "city": "Ibadan",
+      "lat": 7.3775,
+      "lon": 3.947,
+      "email": "bloodbank@savannah-health.ng",
+      "phone": "+2348050000001",
+      "status": "verified",
+      "verification": {
+        "provider": "seed",
+        "reference": "CAC-0000142",
+        "verifiedAt": "2026-07-11T08:00:00.000Z",
+        "verdict": "verified"
+      },
+      "createdAt": "2026-07-11T08:00:00.000Z"
+    },
+    {
+      "id": "hosp_seed_2",
+      "name": "Echo Care Medical Center",
+      "licenseId": "MOH-LAG-00113",
+      "licenseHash": "63c80d79aa64c19eda142bf8ac3531776a3068c3e149d3fdadefcb8f02f47da4",
+      "cacNumber": "RC 0000917",
+      "state": "Lagos",
+      "city": "Idi-Araba",
+      "lat": 6.5019,
+      "lon": 3.3545,
+      "email": "bloodbank@echocare.ng",
+      "phone": "+2348050000002",
+      "status": "verified",
+      "verification": {
+        "provider": "seed",
+        "reference": "CAC-0000917",
+        "verifiedAt": "2026-07-20T10:30:00.000Z",
+        "verdict": "verified"
+      },
+      "createdAt": "2026-07-20T10:30:00.000Z"
+    }
+  ],
+  "requests": [
+    {
+      "id": "req_seed_1",
+      "hospitalId": "hosp_seed_1",
+      "hospitalName": "Savannah Specialist Hospital",
+      "patientName": "Chukwuemeka E.",
+      "patientNinHash": "e0ca168c339d9470d7d6f583c67c7bc5aa6f4aea41686e652c60be6bd73ccc47",
+      "bloodType": "O+",
+      "units": 4,
+      "unitsFulfilled": 1,
+      "unitsNeeded": 3,
+      "urgency": "critical",
+      "state": "Oyo",
+      "notes": "Emergency surgery, theatre booked for tomorrow morning.",
+      "status": "open",
+      "createdAt": "2026-10-03T00:25:15.477Z",
+      "responses": []
+    },
+    {
+      "id": "req_seed_2",
+      "hospitalId": "hosp_seed_2",
+      "hospitalName": "Echo Care Medical Center",
+      "patientName": "Fatima B.",
+      "patientNinHash": "93139af0d762350a79561e042bdd9f6523b8656a69d5b480566cd69951155f57",
+      "bloodType": "O-",
+      "units": 2,
+      "unitsFulfilled": 0,
+      "unitsNeeded": 2,
+      "urgency": "critical",
+      "state": "Lagos",
+      "notes": "Acute hemorrhagic shock in emergency room. Rare O- donor needed urgently.",
+      "status": "open",
+      "createdAt": "2026-10-03T00:12:15.477Z",
+      "responses": []
+    },
+    {
+      "id": "req_seed_3",
+      "hospitalId": "hosp_seed_2",
+      "hospitalName": "Echo Care Medical Center",
+      "patientName": "Babajide O.",
+      "patientNinHash": "5287178ab826e5e7ff60b63a5377230c60202f0fe57e7eb58c8e6ba62ed3b92f",
+      "bloodType": "A+",
+      "units": 3,
+      "unitsFulfilled": 3,
+      "unitsNeeded": 0,
+      "urgency": "week",
+      "state": "Lagos",
+      "notes": "Scheduled hip replacement surgery, blood bank preparing units.",
+      "status": "fulfilled",
+      "createdAt": "2026-10-02T21:37:15.477Z",
+      "responses": [
+        {
+          "donorId": "don_seed_4",
+          "donorName": "Bola Adeyemi",
+          "bloodType": "A+",
+          "at": "2026-10-02T22:37:15.477Z",
+          "status": "pledged"
+        },
+        {
+          "donorId": "don_seed_3",
+          "donorName": "Amina Okafor",
+          "bloodType": "O-",
+          "at": "2026-10-03T00:57:23.737Z",
+          "status": "pledged"
+        }
+      ]
+    }
+  ],
+  "notifications": [
+    {
+      "id": "ntf_02704bd401cb",
+      "kind": "hospitalPledge",
+      "to": "+2348050000002",
+      "message": "Amina Okafor (O-) pledged blood for your A+ request at Echo Care Medical Center. Call +2348030000003 to confirm.",
+      "donorId": null,
+      "hospitalId": "hosp_seed_2",
+      "requestId": "req_seed_3",
+      "transport": "log",
+      "channel": "sms",
+      "state": "sent",
+      "createdAt": "2026-10-03T00:57:23.739Z",
+      "error": null,
+      "provider": "log",
+      "providerId": "log-1790989043739",
+      "cost": null
+    }
+  ]
+}

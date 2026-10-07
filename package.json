@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/api.test.js",
+    "test": "node test/api.test.js && node test/features.test.js",
     "preflight": "node preflight.js"
   },
   "engines": {

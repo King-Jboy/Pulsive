@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Donor Portal | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<script>document.documentElement.classList.add("js")</script>
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("pulsive.theme");
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+<link rel="stylesheet" href="/styles.css?v=dash2" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="global-dev-banner" role="status">
+    <span class="global-dev-badge"><span class="dev-pulse-dot"></span>In Development</span>
+    <span class="global-dev-text"><strong>Development Preview:</strong> Pulsive is actively in development. Clinical listings and donor records in this preview environment use pseudonyms for testing. In an active emergency, contact 112 / 122 or visit your nearest hospital. <a href="/privacy.html">Privacy &amp; Compliance Notice</a></span>
+  </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <nav class="links" id="site-nav" aria-label="Main">
+    <a href="/requests.html">Find blood</a>
+    <a href="/donor-dashboard.html" style="color:var(--crimson);font-weight:600;">Donor Portal</a>
+    <a href="/hospital-dashboard.html">Hospital Portal</a>
+    <a href="/simulation.html">Matching Simulator</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="btn btn-ghost nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav">Menu</button>
+  <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme">
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 1.6v2.8M12 19.6v2.8M1.6 12h2.8M19.6 12h2.8M4.6 4.6l2 2M17.4 17.4l2 2M19.4 4.6l-2 2M6.6 17.4l-2 2"/></svg>
+  </button>
+  <a class="btn btn-primary" href="/donor.html">New Donor</a>
+</header>
+
+<main id="main" class="wrap section">
+
+  <!-- Unauthenticated Access Gate -->
+  <div id="donorAuthGate" class="auth-gate">
+    <h2><span>🔒</span> Registered Donor Portal</h2>
+    <p style="color:var(--ink-soft);margin-bottom:12px;">Restricted to registered and verified blood donors in Nigeria.</p>
+
+    <div class="auth-privacy-notice">
+      <strong>Data Privacy (NDPA 2023):</strong>
+      Your blood donation history, emergency availability, and direct matches are confidential personal health records. Unregistered visitors cannot view your profile or pledge in your name.
+    </div>
+
+    <form id="donorLoginForm">
+      <div class="field" style="margin-bottom:20px;">
+        <label for="loginIdentifier" style="display:block;font-size:14px;font-weight:600;margin-bottom:6px;">Registered Phone Number or NIN</label>
+        <input type="text" id="loginIdentifier" class="input" placeholder="e.g. 08030000003 or 00000000003" style="width:100%;padding:10px 14px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;" required />
+        <span class="field-hint" style="font-size:12px;color:var(--ink-soft);">The Nigerian phone number or NIN used when registering on Pulsive.</span>
+      </div>
+
+      <div id="donorLoginError" style="color:var(--crimson);font-size:13px;margin-bottom:16px;display:none;"></div>
+
+      <button type="submit" id="btnDonorLoginSubmit" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px;">
+        Sign In to Donor Portal
+      </button>
+
+      <div class="demo-chip-group">
+        <p>Demo Donor Quick Sign-In:</p>
+        <div class="demo-chips">
+          <button type="button" class="demo-chip" id="btnDemoAmina">Amina Okafor (O- Demo Donor)</button>
+          <button type="button" class="demo-chip" id="btnDemoBola">Bola Adeyemi (A+ Demo Donor)</button>
+          <button type="button" class="demo-chip" id="btnDemoEmeka">Emeka Eze (B+ Demo Donor)</button>
+        </div>
+      </div>
+    </form>
+
+    <div style="margin-top:20px;text-align:center;font-size:13px;color:var(--ink-soft);">
+      Not registered as a donor yet? <a href="/donor.html" style="color:var(--crimson);font-weight:600;">Register as a verified blood donor</a>
+    </div>
+  </div>
+
+  <!-- Authenticated Donor Portal View -->
+  <div id="donorPortalView" style="display:none;">
+
+    <!-- Status Bar -->
+    <div class="auth-status-bar">
+      <div>
+        <div style="font-size:13px;color:var(--ink-soft);">Authenticated Registered Donor</div>
+        <div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <span id="authDonorName">Amina Chioma Okafor</span>
+          <span class="auth-badge-role">Verified Donor</span>
+        </div>
+      </div>
+      <div>
+        <button type="button" class="btn btn-ghost" id="btnSignOutDonor" style="border:1px solid var(--sand-deep);">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- Profile Card -->
+    <div class="profile-card" id="profileCard">
+      <div class="profile-main">
+        <div class="blood-avatar" id="avatarType">O+</div>
+        <div class="profile-info">
+          <h1 id="donorName" style="font-size:22px;margin:0 0 6px;">Loading profile...</h1>
+          <div class="profile-tags">
+            <span class="badge" id="badgeVerified">✓ NIN Verified</span>
+            <span class="badge neutral" id="badgeLocation">Lagos State</span>
+            <span class="badge neutral" id="badgeCompat">Universal Red Cell Donor</span>
+          </div>
+        </div>
+      </div>
+      <div class="profile-actions">
+        <label class="switch-wrap" title="Toggle emergency alert availability">
+          <span id="availLabel">Available for alerts</span>
+          <div class="switch">
+            <input type="checkbox" id="availToggle" checked />
+            <span class="slider"></span>
+          </div>
+        </label>
+        <a href="/simulation.html" class="btn btn-ghost" style="border:1px solid var(--sand-deep);">View Compatibility</a>
+      </div>
+    </div>
+
+    <!-- Metrics -->
+    <div class="metric-grid">
+      <div class="metric-card">
+        <div class="val" id="metricDirect">0</div>
+        <div class="lbl">Direct Matches Nearby</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricCompatible">0</div>
+        <div class="lbl">Compatible Requests</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricPledges">0</div>
+        <div class="lbl">Pledges Made</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricLives">0</div>
+        <div class="lbl">Potential Lives Saved</div>
+      </div>
+    </div>
+
+    <!-- Tabs Navigation -->
+    <div class="dash-tabs" role="tablist" aria-label="Requests Filter">
+      <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="direct">
+        Direct Matches <span class="badge-count" id="countDirect">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="compatible">
+        Compatible Requests <span class="badge-count" id="countCompat">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="all">
+        All Open Requests <span class="badge-count" id="countAll">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="pledges">
+        My Pledges & Activity <span class="badge-count" id="countPledges">0</span>
+      </button>
+    </div>
+
+    <!-- Filter Bar (Visible in All tab) -->
+    <div class="filter-bar" id="filterBar" style="display:none;">
+      <div class="filter-group">
+        <label for="filterType">Blood Type</label>
+        <select id="filterType" class="btn btn-ghost" style="border:1px solid var(--sand-deep);">
+          <option value="">All Blood Types</option>
+          <option value="O-">O- (Universal)</option>
+          <option value="O+">O+</option>
+          <option value="A-">A-</option>
+          <option value="A+">A+</option>
+          <option value="B-">B-</option>
+          <option value="B+">B+</option>
+          <option value="AB-">AB-</option>
+          <option value="AB+">AB+</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="filterState">State</label>
+        <select id="filterState" class="btn btn-ghost" style="border:1px solid var(--sand-deep);">
+          <option value="">All States</option>
+          <option value="Lagos">Lagos</option>
+          <option value="Oyo">Oyo</option>
+          <option value="FCT - Abuja">FCT - Abuja</option>
+          <option value="Kano">Kano</option>
+          <option value="Rivers">Rivers</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Requests Board -->
+    <div id="requestsBoard" class="board" aria-live="polite">
+      <div class="empty">Loading matching requests...</div>
+    </div>
+  </div>
+
+  <p class="medical-disclaimer" style="margin-top:40px;">
+    <strong>Pulsive coordinates donors. It does not make medical decisions.</strong><br />
+    Donor screening, eligibility, blood group matching and the donation itself are carried out only by licensed Blood Establishments and registered health practitioners. Pulsive is a notification and coordination service, not a medical device, and it never determines whether a person is fit to donate.
+  </p>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/">
+          <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+          Pulsive
+        </a>
+        <p>Give blood. Save a life in Nigeria.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <div class="col">
+          <h2>DONORS</h2>
+          <a href="/donor.html">Become a donor</a>
+          <a href="/donor-dashboard.html">Donor Dashboard</a>
+          <a href="/requests.html">Find blood</a>
+        </div>
+        <div class="col">
+          <h2>HOSPITALS</h2>
+          <a href="/hospital.html">Register your hospital</a>
+          <a href="/hospital-dashboard.html">Hospital Dashboard</a>
+          <a href="/simulation.html">Blood Matching Logic</a>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span class="coverage">Lagos · Abuja · Kano · Port Harcourt</span>
+      <a href="/privacy.html">Privacy notice</a>
+      <span class="copy">&copy; 2026 Pulsive Health</span>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/app.js"></script>
+<script>
+(function () {
+  const RBC_DONOR_CAN_GIVE_TO = {
+    "O-": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
+    "O+": ["O+", "A+", "B+", "AB+"],
+    "A-": ["A-", "A+", "AB-", "AB+"],
+    "A+": ["A+", "AB+"],
+    "B-": ["B-", "B+", "AB-", "AB+"],
+    "B+": ["B+", "AB+"],
+    "AB-": ["AB-", "AB+"],
+    "AB+": ["AB+"],
+  };
+
+  let currentDonor = null;
+  let donorToken = null;
+  let allRequests = [];
+  let myPledges = [];
+  let activeTab = "direct";
+
+  document.addEventListener("DOMContentLoaded", init);
+
+  function init() {
+    wireAuthEvents();
+    wireDashboardEvents();
+    checkStoredSession();
+  }
+
+  function wireAuthEvents() {
+    // Sign in form
+    document.getElementById("donorLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const identifier = document.getElementById("loginIdentifier").value.trim();
+      await performLogin(identifier);
+    });
+
+    // Demo buttons
+    document.getElementById("btnDemoAmina").addEventListener("click", () => {
+      document.getElementById("loginIdentifier").value = "+2348030000003";
+      performLogin("+2348030000003");
+    });
+
+    document.getElementById("btnDemoBola").addEventListener("click", () => {
+      document.getElementById("loginIdentifier").value = "+2348030000004";
+      performLogin("+2348030000004");
+    });
+
+    document.getElementById("btnDemoEmeka").addEventListener("click", () => {
+      document.getElementById("loginIdentifier").value = "+2348030000002";
+      performLogin("+2348030000002");
+    });
+
+    // Sign out
+    document.getElementById("btnSignOutDonor").addEventListener("click", () => {
+      localStorage.removeItem("pulsive_donor_session");
+      currentDonor = null;
+      donorToken = null;
+      document.getElementById("donorPortalView").style.display = "none";
+      document.getElementById("donorAuthGate").style.display = "block";
+      Pulsive.toast("Signed out of donor portal.");
+    });
+  }
+
+  async function performLogin(identifier) {
+    const errDiv = document.getElementById("donorLoginError");
+    errDiv.style.display = "none";
+    const btn = document.getElementById("btnDonorLoginSubmit");
+    btn.disabled = true;
+    btn.textContent = "Verifying Credentials...";
+
+    try {
+      const res = await fetch("/api/donors/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Donor login failed.");
+      }
+
+      currentDonor = data.donor;
+      donorToken = data.token;
+
+      // Save session
+      localStorage.setItem("pulsive_donor_session", JSON.stringify({
+        donor: currentDonor,
+        token: donorToken,
+      }));
+
+      showAuthenticatedDashboard();
+      Pulsive.toast(`Welcome back, ${currentDonor.name}!`);
+    } catch (err) {
+      errDiv.textContent = err.message;
+      errDiv.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sign In to Donor Portal";
+    }
+  }
+
+  function checkStoredSession() {
+    try {
+      const saved = localStorage.getItem("pulsive_donor_session");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.donor && parsed.token) {
+          currentDonor = parsed.donor;
+          donorToken = parsed.token;
+          showAuthenticatedDashboard();
+          return;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    document.getElementById("donorAuthGate").style.display = "block";
+  }
+
+  function showAuthenticatedDashboard() {
+    document.getElementById("donorAuthGate").style.display = "none";
+    document.getElementById("donorPortalView").style.display = "block";
+
+    document.getElementById("authDonorName").textContent = currentDonor.name;
+    document.getElementById("avatarType").textContent = currentDonor.bloodType;
+    document.getElementById("donorName").textContent = currentDonor.name;
+    document.getElementById("badgeVerified").textContent = currentDonor.ninVerified ? "✓ NIN Verified" : "Verification Pending";
+    document.getElementById("badgeLocation").textContent = `${currentDonor.state}${currentDonor.lga ? ` · ${currentDonor.lga}` : ""}`;
+
+    const safeTypes = RBC_DONOR_CAN_GIVE_TO[currentDonor.bloodType] || [currentDonor.bloodType];
+    document.getElementById("badgeCompat").textContent = currentDonor.bloodType === "O-"
+      ? "Universal Red Cell Donor (All 8 Types)"
+      : `Safe for: ${safeTypes.join(", ")}`;
+
+    document.getElementById("availToggle").checked = currentDonor.available !== false;
+    updateAvailabilityUI();
+
+    loadDonorData();
+  }
+
+  async function loadDonorData() {
+    if (!currentDonor) return;
+    try {
+      const profileData = await Pulsive.api(`/api/donors/profile?id=${encodeURIComponent(currentDonor.id)}`);
+      currentDonor = profileData.donor;
+      myPledges = profileData.pledges || [];
+
+      // Open blood requests (Patient names are omitted to protect medical privacy)
+      allRequests = await Pulsive.api("/api/requests");
+
+      computeMetrics();
+      renderBoard();
+    } catch (err) {
+      Pulsive.toast("Could not refresh requests: " + err.message, true);
+    }
+  }
+
+  function updateAvailabilityUI() {
+    const lbl = document.getElementById("availLabel");
+    if (!currentDonor || currentDonor.available === false) {
+      lbl.textContent = "Alerts Paused (Resting)";
+      lbl.style.color = "var(--ink-soft)";
+    } else {
+      lbl.textContent = "Available for Emergency Alerts";
+      lbl.style.color = "var(--green)";
+    }
+  }
+
+  function computeMetrics() {
+    if (!currentDonor) return;
+    const safeTypes = RBC_DONOR_CAN_GIVE_TO[currentDonor.bloodType] || [currentDonor.bloodType];
+
+    const direct = allRequests.filter((r) => r.bloodType === currentDonor.bloodType && r.state === currentDonor.state);
+    const compatible = allRequests.filter((r) => safeTypes.includes(r.bloodType) && r.bloodType !== currentDonor.bloodType && r.state === currentDonor.state);
+
+    document.getElementById("metricDirect").textContent = direct.length;
+    document.getElementById("metricCompatible").textContent = compatible.length;
+    document.getElementById("metricPledges").textContent = myPledges.length;
+    document.getElementById("metricLives").textContent = (currentDonor.donations || 0) * 3 + myPledges.length;
+
+    document.getElementById("countDirect").textContent = direct.length;
+    document.getElementById("countCompat").textContent = compatible.length;
+    document.getElementById("countAll").textContent = allRequests.length;
+    document.getElementById("countPledges").textContent = myPledges.length;
+  }
+
+  function renderBoard() {
+    const board = document.getElementById("requestsBoard");
+    board.innerHTML = "";
+    if (!currentDonor) return;
+
+    const safeTypes = RBC_DONOR_CAN_GIVE_TO[currentDonor.bloodType] || [currentDonor.bloodType];
+
+    if (activeTab === "pledges") {
+      if (!myPledges.length) {
+        board.innerHTML = `<div class="empty"><h3>No active pledges</h3><p>Browse open blood requests above to pledge a life-saving donation to a patient in need.</p></div>`;
+        return;
+      }
+      myPledges.forEach((p) => {
+        const card = document.createElement("article");
+        card.className = "req";
+        card.innerHTML = `
+          <div class="req-top">
+            <span class="req-urgency"><span class="status-open">●</span> Pledge Confirmed · ${p.bloodType}</span>
+          </div>
+          <div class="req-body">
+            <h3 class="req-hospital">${escapeHtml(p.hospitalName)}</h3>
+            <p class="req-loc">${escapeHtml(p.state)}${p.hospitalCity ? ` · ${escapeHtml(p.hospitalCity)}` : ""}</p>
+            ${p.notes ? `<p class="req-notes">${escapeHtml(p.notes)}</p>` : ""}
+            <div style="background:var(--surface-muted);padding:14px;border-radius:var(--radius-input);margin-top:12px;border:1px solid var(--sand-deep);">
+              <h4 style="margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:0.04em;color:var(--crimson);">Hospital Contact for Blood Donation</h4>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <div style="font-weight:600;font-size:14px;">Emergency Blood Bank</div>
+                  <div style="font-size:13px;color:var(--ink-soft);">${escapeHtml(p.hospitalPhone || "Direct to reception")}</div>
+                </div>
+                ${p.hospitalPhone ? `<a href="tel:${encodeURIComponent(p.hospitalPhone)}" class="btn btn-primary" style="padding:6px 14px;font-size:13px;">Call Hospital</a>` : ""}
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;">
+              <span><strong>Units Needed:</strong> ${p.unitsFulfilled || 0} of ${p.units} fulfilled</span>
+              <span class="badge neutral">Pledged: ${new Date(p.pledgedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+            </div>
+          </div>
+          <div class="req-foot" style="border-top:1px solid var(--sand-deep);padding-top:12px;font-size:12px;color:var(--ink-soft);">
+            Please present your National Identification Number (NIN) at the blood bank upon arrival.
+          </div>
+        `;
+        board.appendChild(card);
+      });
+      return;
+    }
+
+    let list = [];
+    if (activeTab === "direct") {
+      list = allRequests.filter((r) => r.bloodType === currentDonor.bloodType && r.state === currentDonor.state);
+    } else if (activeTab === "compatible") {
+      list = allRequests.filter((r) => safeTypes.includes(r.bloodType) && r.bloodType !== currentDonor.bloodType && r.state === currentDonor.state);
+    } else {
+      const typeFilter = document.getElementById("filterType").value;
+      const stateFilter = document.getElementById("filterState").value;
+      list = allRequests.filter((r) => (!typeFilter || r.bloodType === typeFilter) && (!stateFilter || r.state === stateFilter));
+    }
+
+    if (!list.length) {
+      board.innerHTML = `<div class="empty"><h3>No requests found</h3><p>There are currently no open blood requests matching this filter criteria.</p></div>`;
+      return;
+    }
+
+    list.forEach((r) => {
+      const isDirect = r.bloodType === currentDonor.bloodType;
+      const isCompat = safeTypes.includes(r.bloodType);
+      const isAlreadyPledged = myPledges.some((p) => p.requestId === r.id);
+
+      const card = document.createElement("article");
+      card.className = "req";
+
+      const urgencyLabel = { critical: "Critical (hours)", week: "This week", scheduled: "Scheduled" }[r.urgency] || r.urgency;
+      const matchBadge = isDirect
+        ? `<span class="badge" style="background:var(--crimson);color:#fff;">★ Direct Match</span>`
+        : isCompat
+        ? `<span class="badge neutral" style="border-color:var(--green);color:var(--green);">✓ Safe Alternative</span>`
+        : "";
+
+      card.innerHTML = `
+        <div class="req-top">
+          <span class="req-urgency"><span class="status-open">●</span> ${urgencyLabel} · Needs ${r.bloodType} ${!isDirect && isCompat ? "(Compatible)" : ""}</span>
+          ${matchBadge}
+        </div>
+        <div class="req-body">
+          <h3 class="req-hospital">${escapeHtml(r.hospitalName)}</h3>
+          <p class="req-loc">${escapeHtml(r.state)} State · ${r.postedAgo || "Recently"}</p>
+          ${r.notes ? `<p class="req-notes">${escapeHtml(r.notes)}</p>` : ""}
+          <div class="units-bar">
+            <div class="units-meter">
+              <span class="units-fill" style="width:${Math.min(100, Math.round(((r.unitsFulfilled || 0) / r.units) * 100))}%"></span>
+            </div>
+            <span class="units-label"><strong>${r.unitsFulfilled || 0}</strong> of ${r.units} units pledged</span>
+          </div>
+          ${r.unitsNeeded > 0 ? `<div style="font-size:13px;font-weight:600;color:var(--crimson);margin-top:4px;">${r.unitsNeeded} ${r.unitsNeeded === 1 ? "unit" : "units"} still required</div>` : ""}
+        </div>
+        <div class="req-foot">
+          <span style="font-size:12px;color:var(--ink-soft);">${r.unitsNeeded > 0 ? `${r.unitsNeeded} units needed` : "Units met"}</span>
+          ${
+            isAlreadyPledged
+              ? `<button class="btn btn-ghost" disabled style="color:var(--green);border-color:var(--green);">✓ You Pledged</button>`
+              : isCompat
+              ? `<button class="btn btn-primary btn-pledge" data-id="${r.id}">I can donate</button>`
+              : `<span class="badge neutral" title="Your blood type (${currentDonor.bloodType}) is not red-cell compatible with ${r.bloodType}">Incompatible Type</span>`
+          }
+        </div>
+      `;
+      board.appendChild(card);
+    });
+
+    // Wire pledge buttons
+    board.querySelectorAll(".btn-pledge").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const reqId = btn.dataset.id;
+        btn.disabled = true;
+        btn.textContent = "Pledging...";
+
+        try {
+          const res = await fetch("/api/donors/respond", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ donorId: currentDonor.id, requestId: reqId }),
+          });
+          const result = await res.json();
+          if (!res.ok) throw new Error(result.error || "Could not complete pledge.");
+
+          Pulsive.toast("Thank you! The hospital has been notified of your life-saving pledge.");
+          await loadDonorData();
+        } catch (err) {
+          Pulsive.toast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "I can donate";
+        }
+      });
+    });
+  }
+
+  function wireDashboardEvents() {
+    // Toggle availability
+    document.getElementById("availToggle").addEventListener("change", async (e) => {
+      const toggle = e.target;
+      if (!currentDonor) return;
+      try {
+        const res = await Pulsive.api("/api/donors/toggle-availability", {
+          method: "POST",
+          body: JSON.stringify({ donorId: currentDonor.id, available: toggle.checked }),
+        });
+        currentDonor.available = res.donor.available;
+        updateAvailabilityUI();
+        Pulsive.toast(currentDonor.available ? "You are now active for emergency donor alerts." : "Your alerts are paused.");
+      } catch (err) {
+        toggle.checked = !toggle.checked;
+        Pulsive.toast(err.message, true);
+      }
+    });
+
+    // Wire tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          b.classList.remove("is-active");
+          b.setAttribute("aria-selected", "false");
+        });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-selected", "true");
+        activeTab = btn.dataset.tab;
+        document.getElementById("filterBar").style.display = activeTab === "all" ? "flex" : "none";
+        renderBoard();
+      });
+    });
+
+    // Wire filter bar
+    document.getElementById("filterType").addEventListener("change", renderBoard);
+    document.getElementById("filterState").addEventListener("change", renderBoard);
+  }
+
+  function escapeHtml(str) {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+})();
+</script>
+</body>
+</html>

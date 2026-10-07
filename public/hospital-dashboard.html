@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hospital Portal | Pulsive</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<script>document.documentElement.classList.add("js")</script>
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("pulsive.theme");
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+<link rel="stylesheet" href="/styles.css?v=dash2" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23BE123C' d='M12 2c0 0-7 8-7 12.5A7 7 0 0 0 19 14.5C19 10 12 2 12 2z'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="global-dev-banner" role="status">
+    <span class="global-dev-badge"><span class="dev-pulse-dot"></span>In Development</span>
+    <span class="global-dev-text"><strong>Development Preview:</strong> Pulsive is actively in development. Clinical listings and donor records in this preview environment use pseudonyms for testing. In an active emergency, contact 112 / 122 or visit your nearest hospital. <a href="/privacy.html">Privacy &amp; Compliance Notice</a></span>
+  </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+<header class="nav wrap">
+  <a class="brand" href="/">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+    Pulsive
+  </a>
+  <nav class="links" id="site-nav" aria-label="Main">
+    <a href="/requests.html">Find blood</a>
+    <a href="/donor-dashboard.html">Donor Portal</a>
+    <a href="/hospital-dashboard.html" style="color:var(--crimson);font-weight:600;">Hospital Portal</a>
+    <a href="/simulation.html">Matching Simulator</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="btn btn-ghost nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav">Menu</button>
+  <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme">
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 1.6v2.8M12 19.6v2.8M1.6 12h2.8M19.6 12h2.8M4.6 4.6l2 2M17.4 17.4l2 2M19.4 4.6l-2 2M6.6 17.4l-2 2"/></svg>
+  </button>
+  <button class="btn btn-primary" id="btnOpenNewPostModal" style="display:none;">+ Request Blood</button>
+</header>
+
+<main id="main" class="wrap section">
+
+  <!-- Unauthenticated Access Gate -->
+  <div id="hospitalAuthGate" class="auth-gate">
+    <h2><span>🏥</span> Hospital Clinical Access Portal</h2>
+    <p style="color:var(--ink-soft);margin-bottom:12px;">Restricted to licensed healthcare facilities and verified blood bank personnel.</p>
+    
+    <div class="auth-privacy-notice">
+      <strong>Confidentiality Notice (NDPA 2023):</strong>
+      Patient transfusion records, clinical diagnoses, and pledged donors' personal contact numbers are restricted to verified hospital personnel. Public visitors cannot browse hospital records.
+    </div>
+
+    <form id="hospitalLoginForm">
+      <div class="field" style="margin-bottom:16px;">
+        <label for="loginHospitalSelect" style="display:block;font-size:14px;font-weight:600;margin-bottom:6px;">Select Healthcare Facility</label>
+        <select id="loginHospitalSelect" class="btn btn-ghost" style="width:100%;padding:10px 14px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);">
+          <option value="hosp_seed_2">Echo Care Medical Center (Idi-Araba, Lagos)</option>
+          <option value="hosp_seed_1">Savannah Specialist Hospital (Ibadan, Oyo)</option>
+        </select>
+      </div>
+
+      <div class="field" style="margin-bottom:20px;">
+        <label for="loginLicenseId" style="display:block;font-size:14px;font-weight:600;margin-bottom:6px;">Hospital License ID or CAC RC Number</label>
+        <input type="text" id="loginLicenseId" class="input" placeholder="e.g. MOH-LAG-00113 or MOH-OYO-00021" style="width:100%;padding:10px 14px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;" required />
+        <span class="field-hint" style="font-size:12px;color:var(--ink-soft);">Issued by your State Ministry of Health or Corporate Affairs Commission.</span>
+      </div>
+
+      <div id="loginError" style="color:var(--crimson);font-size:13px;margin-bottom:16px;display:none;"></div>
+
+      <button type="submit" id="btnLoginSubmit" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px;">
+        Sign In to Clinical Portal
+      </button>
+
+      <div class="demo-chip-group">
+        <p>Demo Facility Quick Sign-In:</p>
+        <div class="demo-chips">
+          <button type="button" class="demo-chip" id="btnDemoLuth">Echo Care (MOH-LAG-00113)</button>
+          <button type="button" class="demo-chip" id="btnDemoUch">Savannah Hospital (MOH-OYO-00021)</button>
+        </div>
+      </div>
+    </form>
+
+    <div style="margin-top:20px;text-align:center;font-size:13px;color:var(--ink-soft);">
+      New healthcare facility? <a href="/hospital.html" style="color:var(--crimson);font-weight:600;">Register hospital with CAC</a>
+    </div>
+  </div>
+
+  <!-- Authenticated Portal View -->
+  <div id="hospitalPortalView" style="display:none;">
+    
+    <!-- Status Bar -->
+    <div class="auth-status-bar">
+      <div>
+        <div style="font-size:13px;color:var(--ink-soft);">Authenticated Healthcare Facility</div>
+        <div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <span id="authHospName">Echo Care Medical Center</span>
+          <span class="auth-badge-role">Authorized Clinical Staff</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button type="button" class="btn btn-primary" id="btnHeaderNewPost">+ New Blood Request</button>
+        <button type="button" class="btn btn-ghost" id="btnSignOut" style="border:1px solid var(--sand-deep);">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- Facility Summary Card -->
+    <div class="profile-card" id="hospitalCard">
+      <div class="profile-main">
+        <div class="blood-avatar" style="background:var(--crimson-soft);color:var(--crimson);">🏥</div>
+        <div class="profile-info">
+          <h1 id="hospName" style="font-size:22px;margin:0 0 6px;">Loading hospital...</h1>
+          <div class="profile-tags">
+            <span class="badge" id="hospBadgeStatus">✓ CAC Verified Hospital</span>
+            <span class="badge neutral" id="hospLicense">License: ...</span>
+            <span class="badge neutral" id="hospLocation">Lagos · Idi-Araba</span>
+          </div>
+        </div>
+      </div>
+      <div class="profile-actions">
+        <button class="btn btn-primary" id="btnCreatePost">+ Post New Blood Request</button>
+        <a href="/hospital.html" class="btn btn-ghost" style="border:1px solid var(--sand-deep);">Register Facility</a>
+      </div>
+    </div>
+
+    <!-- Metrics Grid -->
+    <div class="metric-grid">
+      <div class="metric-card">
+        <div class="val" id="metricOpen">0</div>
+        <div class="lbl">Active Open Requests</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricNeeded">0</div>
+        <div class="lbl">Units Still Needed</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricFulfilled">0</div>
+        <div class="lbl">Units Fulfilled</div>
+      </div>
+      <div class="metric-card">
+        <div class="val" id="metricDonors">0</div>
+        <div class="lbl">Total Donors Responded</div>
+      </div>
+    </div>
+
+    <!-- Posts Filter Tabs -->
+    <div class="dash-tabs" role="tablist" aria-label="Hospital Posts Filter">
+      <button class="tab-btn is-active" role="tab" aria-selected="true" data-status="open">
+        Active Open Posts <span class="badge-count" id="countOpen">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-status="fulfilled">
+        Fulfilled Posts <span class="badge-count" id="countFulfilled">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-status="closed">
+        Closed / Cancelled <span class="badge-count" id="countClosed">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-status="all">
+        All Posts <span class="badge-count" id="countAll">0</span>
+      </button>
+    </div>
+
+    <!-- Posts Container -->
+    <div id="postsBoard" class="board" aria-live="polite">
+      <div class="empty">Loading hospital posts...</div>
+    </div>
+  </div>
+
+  <p class="medical-disclaimer" style="margin-top:40px;">
+    <strong>Pulsive coordinates donors. It does not make medical decisions.</strong><br />
+    Donor screening, eligibility, blood group matching and the donation itself are carried out only by licensed Blood Establishments and registered health practitioners. Pulsive is a notification and coordination service, not a medical device, and it never determines whether a person is fit to donate.
+  </p>
+</main>
+
+<!-- Modal: Post New Blood Request -->
+<div class="modal-backdrop" id="modalPostRequest" hidden>
+  <div class="modal-box" role="dialog" aria-labelledby="modalTitle" aria-modal="true">
+    <div class="modal-header">
+      <h2 id="modalTitle" style="font-size:20px;margin:0;">Post Urgent Blood Request</h2>
+      <button type="button" class="modal-close" id="btnCloseModal" aria-label="Close modal">&times;</button>
+    </div>
+    <form id="newRequestForm">
+      <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">
+        Blood requests require a verified patient NIN ticket before broadcasting to Nigerian donors.
+      </p>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label for="formPatientName" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">Patient Full Name</label>
+        <input type="text" id="formPatientName" class="input" placeholder="e.g. Chukwuemeka Eze" required style="width:100%;padding:8px 12px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;" />
+      </div>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label for="formPatientNin" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">Patient NIN or Virtual NIN (vNIN)</label>
+        <input type="text" id="formPatientNin" class="input" placeholder="11-digit NIN or 16-character vNIN" required style="width:100%;padding:8px 12px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;" />
+        <span class="field-hint" style="font-size:12px;color:var(--ink-soft);">Patient identity will be verified with NIMC ticket gate.</span>
+      </div>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Blood Group Required</label>
+        <div class="chips" id="bloodChips">
+          <button type="button" class="chip" data-type="O-" aria-pressed="false">O-</button>
+          <button type="button" class="chip" data-type="O+" aria-pressed="true">O+</button>
+          <button type="button" class="chip" data-type="A-" aria-pressed="false">A-</button>
+          <button type="button" class="chip" data-type="A+" aria-pressed="false">A+</button>
+          <button type="button" class="chip" data-type="B-" aria-pressed="false">B-</button>
+          <button type="button" class="chip" data-type="B+" aria-pressed="false">B+</button>
+          <button type="button" class="chip" data-type="AB-" aria-pressed="false">AB-</button>
+          <button type="button" class="chip" data-type="AB+" aria-pressed="false">AB+</button>
+        </div>
+        <input type="hidden" id="formBloodType" value="O+" />
+      </div>
+
+      <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+        <div class="field">
+          <label for="formUnits" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">Units Needed (Pints)</label>
+          <input type="number" id="formUnits" min="1" max="10" value="2" required style="width:100%;padding:8px 12px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;" />
+        </div>
+        <div class="field">
+          <label for="formUrgency" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">Clinical Urgency</label>
+          <select id="formUrgency" style="width:100%;padding:8px 12px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;">
+            <option value="critical">Critical (Hours)</option>
+            <option value="week" selected>This Week (Days)</option>
+            <option value="scheduled">Scheduled / Elective</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label for="formNotes" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">Clinical Indication & Blood Bank Instructions</label>
+        <textarea id="formNotes" rows="2" placeholder="e.g. Scheduled C-section, crossmatch 2 units in advance at blood bank." style="width:100%;padding:8px 12px;border:1px solid var(--sand-deep);border-radius:var(--radius-input);font-family:inherit;"></textarea>
+      </div>
+
+      <input type="hidden" id="formTicket" value="" />
+
+      <div style="background:var(--surface-muted);padding:10px 14px;border-radius:var(--radius-input);font-size:12px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
+        <span>Demo: Quick sample patient ticket</span>
+        <button type="button" class="btn btn-ghost" id="btnQuickFillPatient" style="padding:4px 8px;font-size:12px;">Auto-fill Sample Patient</button>
+      </div>
+
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-ghost" id="btnCancelModal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btnSubmitRequest">Broadcast Blood Request</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/">
+          <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 0-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z"/></svg></span>
+          Pulsive
+        </a>
+        <p>Give blood. Save a life in Nigeria.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <div class="col">
+          <h2>DONORS</h2>
+          <a href="/donor.html">Become a donor</a>
+          <a href="/donor-dashboard.html">Donor Dashboard</a>
+          <a href="/requests.html">Find blood</a>
+        </div>
+        <div class="col">
+          <h2>HOSPITALS</h2>
+          <a href="/hospital.html">Register your hospital</a>
+          <a href="/hospital-dashboard.html">Hospital Dashboard</a>
+          <a href="/simulation.html">Blood Matching Logic</a>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span class="coverage">Lagos · Abuja · Kano · Port Harcourt</span>
+      <a href="/privacy.html">Privacy notice</a>
+      <span class="copy">&copy; 2026 Pulsive Health</span>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/app.js"></script>
+<script>
+(function () {
+  let currentHospital = null;
+  let hospitalToken = null;
+  let currentPosts = [];
+  let activeStatusTab = "open";
+
+  document.addEventListener("DOMContentLoaded", init);
+
+  function init() {
+    wireAuthEvents();
+    wireDashboardEvents();
+    checkStoredSession();
+  }
+
+  function wireAuthEvents() {
+    // Form sign-in
+    document.getElementById("hospitalLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const hospitalId = document.getElementById("loginHospitalSelect").value;
+      const licenseId = document.getElementById("loginLicenseId").value.trim();
+      await performLogin(hospitalId, licenseId);
+    });
+
+    // Demo buttons
+    document.getElementById("btnDemoLuth").addEventListener("click", () => {
+      document.getElementById("loginHospitalSelect").value = "hosp_seed_2";
+      document.getElementById("loginLicenseId").value = "MOH-LAG-00113";
+      performLogin("hosp_seed_2", "MOH-LAG-00113");
+    });
+
+    document.getElementById("btnDemoUch").addEventListener("click", () => {
+      document.getElementById("loginHospitalSelect").value = "hosp_seed_1";
+      document.getElementById("loginLicenseId").value = "MOH-OYO-00021";
+      performLogin("hosp_seed_1", "MOH-OYO-00021");
+    });
+
+    // Sign out
+    document.getElementById("btnSignOut").addEventListener("click", () => {
+      localStorage.removeItem("pulsive_hospital_session");
+      currentHospital = null;
+      hospitalToken = null;
+      document.getElementById("hospitalPortalView").style.display = "none";
+      document.getElementById("btnOpenNewPostModal").style.display = "none";
+      document.getElementById("hospitalAuthGate").style.display = "block";
+      Pulsive.toast("Signed out of hospital portal.");
+    });
+  }
+
+  async function performLogin(hospitalId, licenseId) {
+    const errDiv = document.getElementById("loginError");
+    errDiv.style.display = "none";
+    const btn = document.getElementById("btnLoginSubmit");
+    btn.disabled = true;
+    btn.textContent = "Verifying Credentials...";
+
+    try {
+      const res = await fetch("/api/hospitals/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hospitalId, licenseId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Hospital authentication failed.");
+      }
+
+      currentHospital = data.hospital;
+      hospitalToken = data.token;
+
+      // Save session
+      localStorage.setItem("pulsive_hospital_session", JSON.stringify({
+        hospital: currentHospital,
+        token: hospitalToken,
+      }));
+
+      showAuthenticatedDashboard();
+      Pulsive.toast(`Signed in to ${currentHospital.name}`);
+    } catch (err) {
+      errDiv.textContent = err.message;
+      errDiv.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sign In to Clinical Portal";
+    }
+  }
+
+  function checkStoredSession() {
+    try {
+      const saved = localStorage.getItem("pulsive_hospital_session");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.hospital && parsed.token) {
+          currentHospital = parsed.hospital;
+          hospitalToken = parsed.token;
+          showAuthenticatedDashboard();
+          return;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    document.getElementById("hospitalAuthGate").style.display = "block";
+  }
+
+  function showAuthenticatedDashboard() {
+    document.getElementById("hospitalAuthGate").style.display = "none";
+    document.getElementById("hospitalPortalView").style.display = "block";
+    document.getElementById("btnOpenNewPostModal").style.display = "inline-flex";
+
+    document.getElementById("authHospName").textContent = currentHospital.name;
+    document.getElementById("hospName").textContent = currentHospital.name;
+    document.getElementById("hospBadgeStatus").textContent = "✓ CAC Verified Hospital";
+    document.getElementById("hospLicense").textContent = `License: ${currentHospital.licenseId || "MOH-VERIFIED"}`;
+    document.getElementById("hospLocation").textContent = `${currentHospital.state} · ${currentHospital.city || ""}`;
+
+    loadHospitalPosts();
+  }
+
+  async function loadHospitalPosts() {
+    if (!currentHospital) return;
+    const board = document.getElementById("postsBoard");
+    board.innerHTML = `<div class="empty">Loading confidential patient records...</div>`;
+
+    try {
+      const res = await fetch(`/api/hospitals/posts?hospitalId=${encodeURIComponent(currentHospital.id)}`, {
+        headers: {
+          "Content-Type": "application/json",
+          "x-hospital-token": hospitalToken || "",
+        },
+      });
+
+      if (res.status === 401) {
+        Pulsive.toast("Session expired. Please sign in again.", true);
+        document.getElementById("btnSignOut").click();
+        return;
+      }
+
+      const data = await res.json();
+      currentPosts = data.posts || [];
+
+      // Update metrics
+      const sum = data.summary || {};
+      document.getElementById("metricOpen").textContent = sum.openPosts || 0;
+      document.getElementById("metricNeeded").textContent = sum.unitsNeeded || 0;
+      document.getElementById("metricFulfilled").textContent = sum.unitsReceived || 0;
+      document.getElementById("metricDonors").textContent = sum.totalPledges || 0;
+
+      document.getElementById("countOpen").textContent = sum.openPosts || 0;
+      document.getElementById("countFulfilled").textContent = sum.fulfilledPosts || 0;
+      document.getElementById("countClosed").textContent = sum.closedPosts || 0;
+      document.getElementById("countAll").textContent = sum.totalPosts || 0;
+
+      renderPosts();
+    } catch (err) {
+      board.innerHTML = `<div class="empty"><h3>Could not load records</h3><p>${err.message}</p></div>`;
+    }
+  }
+
+  function renderPosts() {
+    const board = document.getElementById("postsBoard");
+    board.innerHTML = "";
+
+    let list = currentPosts;
+    if (activeStatusTab !== "all") {
+      list = list.filter((p) => p.status === activeStatusTab);
+    }
+
+    if (!list.length) {
+      board.innerHTML = `<div class="empty"><h3>No ${activeStatusTab} blood posts</h3><p>Click "+ Post New Blood Request" above to broadcast an urgent patient request.</p></div>`;
+      return;
+    }
+
+    list.forEach((p) => {
+      const card = document.createElement("article");
+      card.className = "req";
+
+      const urgencyLabel = { critical: "Critical (hours)", week: "This week", scheduled: "Scheduled" }[p.urgency] || p.urgency;
+      const statusClass = p.status === "open" ? "status-open" : p.status === "fulfilled" ? "status-fulfilled" : "status-closed";
+      const statusLabel = p.status.toUpperCase();
+
+      const responses = p.responses || [];
+      const responsesHtml = responses.length
+        ? `
+          <div class="response-list">
+            <h4>PLEDGED DONORS (${responses.length})</h4>
+            ${responses.map((r) => `
+              <div class="resp-item">
+                <div class="resp-main">
+                  <strong>${escapeHtml(r.donorName)}</strong>
+                  <span class="badge neutral">${r.bloodType}</span>
+                </div>
+                <div class="resp-phone">
+                  <span>${escapeHtml(r.phone)}</span>
+                  <a href="tel:${encodeURIComponent(r.phone)}" class="btn btn-ghost" style="padding:4px 10px;font-size:12px;border:1px solid var(--sand-deep);">Call</a>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `
+        : `<p style="font-size:13px;color:var(--ink-soft);margin-top:10px;">Awaiting donor pledges. Matching donors have been alerted via SMS.</p>`;
+
+      card.innerHTML = `
+        <div class="req-top">
+          <span class="req-urgency"><span class="${statusClass}">●</span> ${statusLabel} · ${p.bloodType} · ${urgencyLabel}</span>
+        </div>
+        <div class="req-body">
+          <h3 class="req-hospital" style="color:var(--crimson);font-size:18px;">
+            Patient: ${escapeHtml(p.patientName || "Confidential Patient Record")}
+          </h3>
+          <p class="req-loc">Posted ${p.postedAgo} · Patient NIN verified</p>
+          ${p.notes ? `<p class="req-notes">${escapeHtml(p.notes)}</p>` : ""}
+          <div class="units-bar">
+            <div class="units-meter">
+              <span class="units-fill" style="width:${Math.min(100, Math.round(((p.unitsFulfilled || 0) / p.units) * 100))}%"></span>
+            </div>
+            <span class="units-label"><strong>${p.unitsFulfilled || 0}</strong> of ${p.units} units collected</span>
+          </div>
+          ${p.status === "open" && (p.unitsNeeded || 0) > 0 ? `<div style="font-size:13px;font-weight:600;color:var(--crimson);margin-top:4px;">${p.unitsNeeded} needed</div>` : ""}
+          ${responsesHtml}
+        </div>
+        <div class="req-foot" style="border-top:1px solid var(--sand-deep);padding-top:12px;display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12px;color:var(--ink-soft);">Request ID: <code>${p.id}</code></span>
+          <div style="display:flex;gap:8px;">
+            ${p.status === "open" ? `
+              <button class="btn btn-primary btn-action" data-action="fulfilled" data-id="${p.id}" style="padding:6px 12px;font-size:13px;">Mark Fulfilled</button>
+              <button class="btn btn-ghost btn-action" data-action="closed" data-id="${p.id}" style="padding:6px 12px;font-size:13px;border:1px solid var(--sand-deep);">Close Post</button>
+            ` : `
+              <span class="badge neutral" style="text-transform:capitalize;">${p.status}</span>
+            `}
+          </div>
+        </div>
+      `;
+
+      board.appendChild(card);
+    });
+
+    // Wire action buttons
+    board.querySelectorAll(".btn-action").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const reqId = btn.dataset.id;
+        const newStatus = btn.dataset.action;
+        btn.disabled = true;
+        btn.textContent = "Updating...";
+
+        try {
+          const res = await fetch("/api/requests/status", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-hospital-token": hospitalToken || "",
+            },
+            body: JSON.stringify({
+              requestId: reqId,
+              hospitalId: currentHospital.id,
+              status: newStatus,
+            }),
+          });
+          const result = await res.json();
+          if (!res.ok) throw new Error(result.error || "Could not update status.");
+          Pulsive.toast(`Post marked as ${newStatus}.`);
+          loadHospitalPosts();
+        } catch (err) {
+          Pulsive.toast(err.message, true);
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function wireDashboardEvents() {
+    // Status tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          b.classList.remove("is-active");
+          b.setAttribute("aria-selected", "false");
+        });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-selected", "true");
+        activeStatusTab = btn.dataset.status;
+        renderPosts();
+      });
+    });
+
+    // Modal dialog
+    const modal = document.getElementById("modalPostRequest");
+    const openModal = () => { modal.hidden = false; };
+    const closeModal = () => { modal.hidden = true; };
+    document.getElementById("btnOpenNewPostModal").addEventListener("click", openModal);
+    document.getElementById("btnCreatePost").addEventListener("click", openModal);
+    document.getElementById("btnHeaderNewPost").addEventListener("click", openModal);
+    document.getElementById("btnCloseModal").addEventListener("click", closeModal);
+    document.getElementById("btnCancelModal").addEventListener("click", closeModal);
+
+    // Chips
+    const chips = document.querySelectorAll("#bloodChips .chip");
+    chips.forEach((c) => {
+      c.addEventListener("click", () => {
+        chips.forEach((x) => x.setAttribute("aria-pressed", "false"));
+        c.setAttribute("aria-pressed", "true");
+        document.getElementById("formBloodType").value = c.dataset.type;
+      });
+    });
+
+    // Quick fill sample patient
+    document.getElementById("btnQuickFillPatient").addEventListener("click", async () => {
+      document.getElementById("formPatientName").value = "Chukwuemeka Eze";
+      document.getElementById("formPatientNin").value = "12345678901";
+      document.getElementById("formBloodType").value = "O+";
+      chips.forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.type === "O+")));
+      document.getElementById("formUnits").value = 2;
+      document.getElementById("formUrgency").value = "critical";
+      document.getElementById("formNotes").value = "Emergency surgery, crossmatch preparation.";
+
+      try {
+        const check = await Pulsive.verifyIdentity({
+          nin: "12345678901",
+          name: "Chukwuemeka Eze",
+          dob: "1994-06-12",
+        });
+        document.getElementById("formTicket").value = check.ticket;
+        Pulsive.toast("Patient verified with sample ticket.");
+      } catch (err) {
+        Pulsive.toast("Note: NIN will be verified on submit.");
+      }
+    });
+
+    // Form submit
+    document.getElementById("newRequestForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentHospital) return;
+      const btn = document.getElementById("btnSubmitRequest");
+      btn.disabled = true;
+      btn.textContent = "Publishing...";
+
+      const name = document.getElementById("formPatientName").value.trim();
+      const rawId = document.getElementById("formPatientNin").value.trim();
+      const bloodType = document.getElementById("formBloodType").value;
+      const units = Number(document.getElementById("formUnits").value);
+      const urgency = document.getElementById("formUrgency").value;
+      const notes = document.getElementById("formNotes").value;
+      let ticket = document.getElementById("formTicket").value;
+
+      try {
+        if (!ticket) {
+          const isVnin = Pulsive.verifyIdentity ? (rawId.length === 16 && /[A-Z]/.test(rawId)) : false;
+          const verifyPayload = isVnin ? { vnin: rawId } : { nin: rawId.replace(/\D/g, "") };
+          verifyPayload.name = name;
+          const verifyRes = await Pulsive.verifyIdentity(verifyPayload);
+          ticket = verifyRes.ticket;
+        }
+
+        const payload = {
+          hospitalId: currentHospital.id,
+          patientName: name,
+          patientNin: rawId,
+          bloodType,
+          units,
+          urgency,
+          notes,
+          ticket,
+        };
+
+        const res = await fetch("/api/requests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || "Could not publish request.");
+
+        Pulsive.toast("Blood request broadcast to matching Nigerian donors.");
+        modal.hidden = true;
+        document.getElementById("newRequestForm").reset();
+        document.getElementById("formTicket").value = "";
+        loadHospitalPosts();
+      } catch (err) {
+        Pulsive.toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Broadcast Blood Request";
+      }
+    });
+  }
+
+  function escapeHtml(str) {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+})();
+</script>
+</body>
+</html>

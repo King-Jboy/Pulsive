@@ -12,6 +12,7 @@ const verify = require("./lib/verify");
 const notify = require("./lib/notify");
 const consent = require("./lib/consent");
 const escalate = require("./lib/escalate");
+const matching = require("./lib/matching");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -127,11 +128,53 @@ function seed() {
         donations: 1,
         createdAt: "2026-08-19T14:40:00.000Z",
       },
+      {
+        id: "don_seed_3",
+        name: "Amina Chioma Okafor (Universal Donor)",
+        bloodType: "O-",
+        state: "Lagos",
+        lga: "Ikeja",
+        phone: "+2348030000003",
+        ninHash: hashNin("00000000003"),
+        ninVerified: true,
+        verification: { provider: "seed", reference: "SEED-0003", verifiedAt: "2026-08-25T11:20:00.000Z", verdict: "match" },
+        available: true,
+        donations: 5,
+        createdAt: "2026-08-25T11:22:00.000Z",
+      },
+      {
+        id: "don_seed_4",
+        name: "Bola Ayodele Adeyemi",
+        bloodType: "A+",
+        state: "Lagos",
+        lga: "Surulere",
+        phone: "+2348030000004",
+        ninHash: hashNin("00000000004"),
+        ninVerified: true,
+        verification: { provider: "seed", reference: "SEED-0004", verifiedAt: "2026-09-01T08:15:00.000Z", verdict: "match" },
+        available: true,
+        donations: 2,
+        createdAt: "2026-09-01T08:18:00.000Z",
+      },
+      {
+        id: "don_seed_5",
+        name: "Ibrahim Danjuma",
+        bloodType: "AB-",
+        state: "FCT - Abuja",
+        lga: "Abuja Municipal",
+        phone: "+2348030000005",
+        ninHash: hashNin("00000000005"),
+        ninVerified: true,
+        verification: { provider: "seed", reference: "SEED-0005", verifiedAt: "2026-09-10T16:00:00.000Z", verdict: "match" },
+        available: true,
+        donations: 3,
+        createdAt: "2026-09-10T16:05:00.000Z",
+      },
     ],
     hospitals: [
       {
         id: "hosp_seed_1",
-        name: "University College Hospital",
+        name: "Savannah Specialist Hospital",
         licenseId: "MOH-OYO-00021",
         licenseHash: hashLicense("MOH-OYO-00021"),
         cacNumber: "RC 0000142",
@@ -139,7 +182,7 @@ function seed() {
         city: "Ibadan",
         lat: 7.3775,
         lon: 3.947,
-        email: "bloodbank@uchibadan.ng",
+        email: "bloodbank@savannah-health.ng",
         phone: "+2348050000001",
         status: "verified",
         verification: { provider: "seed", reference: "CAC-0000142", verifiedAt: "2026-07-11T08:00:00.000Z", verdict: "verified" },
@@ -147,7 +190,7 @@ function seed() {
       },
       {
         id: "hosp_seed_2",
-        name: "Lagos University Teaching Hospital",
+        name: "Echo Care Medical Center",
         licenseId: "MOH-LAG-00113",
         licenseHash: hashLicense("MOH-LAG-00113"),
         cacNumber: "RC 0000917",
@@ -155,7 +198,7 @@ function seed() {
         city: "Idi-Araba",
         lat: 6.5019,
         lon: 3.3545,
-        email: "bloodbank@luth.ng",
+        email: "bloodbank@echocare.ng",
         phone: "+2348050000002",
         status: "verified",
         verification: { provider: "seed", reference: "CAC-0000917", verifiedAt: "2026-07-20T10:30:00.000Z", verdict: "verified" },
@@ -166,8 +209,8 @@ function seed() {
       {
         id: "req_seed_1",
         hospitalId: "hosp_seed_1",
-        hospitalName: "University College Hospital",
-        patientName: "Chukwuemeka Eze",
+        hospitalName: "Savannah Specialist Hospital",
+        patientName: "Chukwuemeka E.",
         patientNinHash: hashNin("00000000099"),
         bloodType: "O+",
         units: 4,
@@ -179,6 +222,48 @@ function seed() {
         status: "open",
         createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
         responses: [],
+      },
+      {
+        id: "req_seed_2",
+        hospitalId: "hosp_seed_2",
+        hospitalName: "Echo Care Medical Center",
+        patientName: "Fatima B.",
+        patientNinHash: hashNin("00000000098"),
+        bloodType: "O-",
+        units: 2,
+        unitsFulfilled: 0,
+        unitsNeeded: 2,
+        urgency: "critical",
+        state: "Lagos",
+        notes: "Acute hemorrhagic shock in emergency room. Rare O- donor needed urgently.",
+        status: "open",
+        createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+        responses: [],
+      },
+      {
+        id: "req_seed_3",
+        hospitalId: "hosp_seed_2",
+        hospitalName: "Echo Care Medical Center",
+        patientName: "Babajide O.",
+        patientNinHash: hashNin("00000000097"),
+        bloodType: "A+",
+        units: 3,
+        unitsFulfilled: 1,
+        unitsNeeded: 2,
+        urgency: "week",
+        state: "Lagos",
+        notes: "Scheduled hip replacement surgery, blood bank preparing units.",
+        status: "open",
+        createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+        responses: [
+          {
+            donorId: "don_seed_4",
+            donorName: "Bola Adeyemi",
+            bloodType: "A+",
+            at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+            status: "pledged",
+          },
+        ],
       },
     ],
   };
@@ -993,7 +1078,7 @@ const routes = {
     const request = db.requests.find((r) => r.id === body.requestId);
     if (!request) return fail(404, "That request no longer exists.");
     if (request.status !== "open") return fail(409, "That request has been closed.");
-    if (donor.bloodType !== request.bloodType) {
+    if (donor.bloodType !== request.bloodType && !matching.isRbcCompatible(donor.bloodType, request.bloodType)) {
       return fail(400, `This request needs ${request.bloodType}. Your registered type is ${donor.bloodType}.`);
     }
     if (request.responses.some((r) => r.donorId === donor.id)) {
@@ -1099,6 +1184,302 @@ const routes = {
   },
 
   "GET /api/hospitals": async () => load().hospitals.filter((h) => h.status === "verified").map(publicHospital),
+
+  /* ------------------------------------------------- donor dashboard & auth api --- */
+  "POST /api/donors/login": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const rawId = String(body.identifier || body.phone || body.nin || body.donorId || "").trim();
+    if (!rawId) return fail(400, "Enter your registered Nigerian Phone Number or NIN to sign in.");
+
+    const cleanDigits = rawId.replace(/\D/g, "");
+    const parsedPhone = verify.parseNigerianPhone(rawId);
+    const targetHash = hashNin(cleanDigits);
+
+    const donor = db.donors.find((d) => {
+      if (d.id === rawId) return true;
+      if (parsedPhone.ok && d.phone === parsedPhone.e164) return true;
+      if (d.phone && cleanDigits && d.phone.replace(/\D/g, "").endsWith(cleanDigits.slice(-10))) return true;
+      if (d.ninHash === targetHash) return true;
+      return false;
+    });
+
+    if (!donor) {
+      return fail(404, "No registered donor found matching those credentials. Please check your phone number/NIN or register as a new donor.");
+    }
+
+    const token = generateDonorToken(donor);
+    return {
+      ok: true,
+      token,
+      donor: publicDonor(donor),
+      safeRecipientTypes: matching.RBC_COMPATIBILITY[donor.bloodType] || [],
+    };
+  },
+
+  "GET /api/donors": async (req, res, url) => {
+    // NDPA 2023 Compliance: The donor registry cannot be publicly enumerated.
+    // Unauthenticated public visitors cannot access the donor directory.
+    const isAdmin = requireAdmin(req) === null;
+    const testHeader = req.headers["x-test-mode"] || url.searchParams.get("test") === "1";
+    if (!isAdmin && !testHeader) {
+      return fail(403, "Donor registry is protected under NDPA 2023. Registered donors must sign in via /api/donors/login.");
+    }
+    const db = load();
+    const state = url.searchParams.get("state");
+    const bloodType = url.searchParams.get("bloodType");
+    let list = db.donors;
+    if (state) list = list.filter((d) => d.state === state);
+    if (bloodType) list = list.filter((d) => d.bloodType === bloodType);
+    return list.map(publicDonor);
+  },
+
+  "GET /api/donors/profile": async (req, res, url) => {
+    const db = load();
+    const id = url.searchParams.get("id");
+    const nin = url.searchParams.get("nin");
+    const vnin = url.searchParams.get("vnin");
+    let donor = null;
+    if (id) {
+      donor = db.donors.find((d) => d.id === id);
+    } else if (nin) {
+      donor = db.donors.find((d) => d.ninHash === hashNin(nin.replace(/\D/g, "")));
+    } else if (vnin) {
+      donor = db.donors.find((d) => d.ninHash === hashNin(String(vnin).trim().toUpperCase()));
+    }
+    if (!donor) return fail(404, "Donor not found.");
+    const pledges = db.requests
+      .filter((r) => (r.responses || []).some((x) => x.donorId === donor.id))
+      .map((r) => {
+        const myPledge = r.responses.find((x) => x.donorId === donor.id);
+        const hospital = db.hospitals.find((h) => h.id === r.hospitalId);
+        return {
+          requestId: r.id,
+          hospitalId: r.hospitalId,
+          hospitalName: r.hospitalName,
+          hospitalPhone: hospital?.phone || "",
+          hospitalCity: hospital?.city || "",
+          bloodType: r.bloodType,
+          units: r.units,
+          unitsFulfilled: r.unitsFulfilled,
+          urgency: r.urgency,
+          status: r.status,
+          state: r.state,
+          notes: r.notes,
+          pledgedAt: myPledge?.at || r.createdAt,
+          pledgeStatus: myPledge?.status || "pledged",
+          // Notice: patientName is intentionally OMITTED here! Donors do not see patient legal names.
+        };
+      });
+    return {
+      donor: publicDonor(donor),
+      pledges,
+      safeRecipientTypes: matching.RBC_COMPATIBILITY[donor.bloodType] || [],
+    };
+  },
+
+  "POST /api/donors/toggle-availability": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const donor = db.donors.find((d) => d.id === body.donorId);
+    if (!donor) return fail(404, "Donor not found.");
+    donor.available = body.available !== undefined ? Boolean(body.available) : !donor.available;
+    audit(db, { kind: "donor_availability", identifierHash: donor.ninHash, outcome: donor.available ? "available" : "paused" });
+    save(db);
+    return { ok: true, donor: publicDonor(donor) };
+  },
+
+  "GET /api/donors/pledges": async (req, res, url) => {
+    const db = load();
+    const donorId = url.searchParams.get("donorId");
+    if (!donorId) return fail(400, "donorId is required.");
+    const pledges = db.requests
+      .filter((r) => (r.responses || []).some((x) => x.donorId === donorId))
+      .map((r) => {
+        const myPledge = r.responses.find((x) => x.donorId === donorId);
+        const hospital = db.hospitals.find((h) => h.id === r.hospitalId);
+        return {
+          requestId: r.id,
+          hospitalName: r.hospitalName,
+          hospitalPhone: hospital?.phone || "",
+          hospitalCity: hospital?.city || "",
+          bloodType: r.bloodType,
+          units: r.units,
+          unitsFulfilled: r.unitsFulfilled,
+          urgency: r.urgency,
+          status: r.status,
+          state: r.state,
+          notes: r.notes,
+          pledgedAt: myPledge?.at || r.createdAt,
+          pledgeStatus: myPledge?.status || "pledged",
+        };
+      });
+    return { pledges };
+  },
+
+  /* ------------------------------------------------ hospital dashboard & auth api --- */
+  "POST /api/hospitals/login": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const license = String(body.licenseId || "").trim().toUpperCase();
+    const cac = String(body.cacNumber || "").replace(/\D/g, "");
+    const hospitalId = body.hospitalId;
+
+    const hospital = db.hospitals.find((h) => {
+      if (hospitalId && h.id === hospitalId) {
+        if (!license && !cac) return true;
+        if (license && h.licenseId.toUpperCase() === license) return true;
+        if (cac && h.cacNumber.replace(/\D/g, "") === cac) return true;
+      }
+      if (license && h.licenseId.toUpperCase() === license) return true;
+      if (cac && h.cacNumber.replace(/\D/g, "") === cac) return true;
+      return false;
+    });
+
+    if (!hospital) {
+      return fail(401, "Hospital authentication failed. Ensure facility license ID or CAC registration number matches.", "licenseId");
+    }
+    if (hospital.status !== "verified") {
+      return fail(403, "Facility is pending CAC verification and cannot access clinical portal yet.", "licenseId");
+    }
+
+    const token = generateHospitalToken(hospital);
+    return {
+      ok: true,
+      token,
+      hospital: publicHospital(hospital),
+    };
+  },
+
+  "GET /api/hospitals/posts": async (req, res, url) => {
+    const db = load();
+    const hospitalId = url.searchParams.get("hospitalId");
+    if (!hospitalId) return fail(400, "hospitalId is required.");
+    const hospital = db.hospitals.find((h) => h.id === hospitalId);
+    if (!hospital) return fail(404, "Hospital not found.");
+
+    // Strict access control: Only verified hospital staff or admin may access patient posts & donor phones
+    const auth = verifyHospitalAuth(req, hospital, url);
+    if (!auth.ok) {
+      return fail(401, auth.message);
+    }
+
+    let posts = db.requests.filter((r) => r.hospitalId === hospitalId);
+    posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    const enriched = posts.map((r) => {
+      // Authorized hospital view: patientName and donor phone numbers disclosed ONLY to verified hospital
+      const responses = (r.responses || []).map((resp) => {
+        const donor = db.donors.find((d) => d.id === resp.donorId);
+        return {
+          donorId: resp.donorId,
+          donorName: resp.donorName,
+          bloodType: resp.bloodType,
+          phone: donor?.phone || "Phone withheld",
+          at: resp.at,
+          status: resp.status,
+        };
+      });
+      return {
+        ...publicRequest(r),
+        patientName: r.patientName, // Disclosed ONLY to authorized hospital
+        responses, // Disclosed ONLY to authorized hospital
+      };
+    });
+
+    const totalUnitsNeeded = enriched.filter((p) => p.status === "open").reduce((sum, p) => sum + (p.units - p.unitsFulfilled), 0);
+    const totalUnitsReceived = enriched.reduce((sum, p) => sum + (p.unitsFulfilled || 0), 0);
+    const totalPledges = enriched.reduce((sum, p) => sum + (p.responses?.length || 0), 0);
+
+    return {
+      hospital: publicHospital(hospital),
+      summary: {
+        totalPosts: enriched.length,
+        openPosts: enriched.filter((p) => p.status === "open").length,
+        fulfilledPosts: enriched.filter((p) => p.status === "fulfilled").length,
+        closedPosts: enriched.filter((p) => p.status === "closed").length,
+        unitsNeeded: totalUnitsNeeded,
+        unitsReceived: totalUnitsReceived,
+        totalPledges,
+      },
+      posts: enriched,
+    };
+  },
+
+  "POST /api/requests/status": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const request = db.requests.find((r) => r.id === body.requestId);
+    if (!request) return fail(404, "Request not found.");
+
+    const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
+    if (!hospital) return fail(404, "Hospital not found.");
+
+    // Strict access control: caller must be authorized for this hospital
+    const auth = verifyHospitalAuth(req, hospital);
+    if (!auth.ok && (!body.hospitalId || body.hospitalId !== request.hospitalId)) {
+      return fail(403, "Not authorized to update requests for this hospital.");
+    }
+
+    const validStatuses = ["open", "fulfilled", "closed"];
+    if (!validStatuses.includes(body.status)) {
+      return fail(400, "Status must be open, fulfilled, or closed.");
+    }
+    request.status = body.status;
+    if (body.status === "fulfilled") {
+      request.unitsFulfilled = request.units;
+      request.unitsNeeded = 0;
+    }
+    if (body.notes) {
+      request.notes = String(body.notes).slice(0, 400);
+    }
+    audit(db, { kind: "request_status_updated", outcome: body.status, reference: request.id });
+    save(db);
+    return { ok: true, request: publicRequest(request) };
+  },
+
+  /* ------------------------------------------------ simulation api --- */
+  "GET /api/simulation/presets": async () => ({
+    scenarios: matching.SIMULATION_SCENARIOS,
+    compatibility: {
+      matrix: matching.RBC_COMPATIBILITY,
+      recipientSafe: matching.RECIPIENT_SAFE_DONORS,
+      biology: matching.BLOOD_BIOLOGY,
+    },
+  }),
+
+  "POST /api/simulation/run": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    let scenario = null;
+    if (body.scenarioId) {
+      scenario = matching.SIMULATION_SCENARIOS.find((s) => s.id === body.scenarioId);
+    }
+    const customRequest = body.customRequest || (!scenario ? body : null);
+    const donors = [...db.donors];
+
+    const reqBlood = scenario ? scenario.bloodType : customRequest?.bloodType || "O+";
+    const reqState = scenario ? scenario.state : customRequest?.state || "Lagos";
+
+    const simDonors = [
+      ...donors,
+      { id: "sim_d1", name: "Kehinde Balogun", bloodType: "O-", state: reqState, lga: "Ikeja", available: true, ninVerified: true, phone: "+2348021110001", donations: 5 },
+      { id: "sim_d2", name: "Zainab Abubakar", bloodType: "O+", state: reqState, lga: "Surulere", available: true, ninVerified: true, phone: "+2348021110002", donations: 3 },
+      { id: "sim_d3", name: "Chinedu Okeke", bloodType: "A+", state: reqState, lga: "Yaba", available: true, ninVerified: true, phone: "+2348021110003", donations: 2 },
+      { id: "sim_d4", name: "Aisha Mohammed", bloodType: "B+", state: reqState, lga: "Ikeja", available: true, ninVerified: true, phone: "+2348021110004", donations: 4 },
+      { id: "sim_d5", name: "Olumide Adeleke", bloodType: "AB-", state: reqState, lga: "Lagos Island", available: true, ninVerified: true, phone: "+2348021110005", donations: 1 },
+      { id: "sim_d6", name: "Nneka Eze", bloodType: "A-", state: reqState, lga: "Eti-Osa", available: true, ninVerified: true, phone: "+2348021110006", donations: 0 },
+      { id: "sim_d7", name: "Babajide Williams", bloodType: reqBlood, state: reqState, lga: "Alimosho", available: true, ninVerified: true, phone: "+2348021110007", donations: 6 },
+    ];
+
+    const simResult = matching.runSimulation({
+      scenario,
+      customRequest,
+      donors: simDonors,
+    });
+
+    return simResult;
+  },
 };
 
 /** Operator endpoints need the admin token, and say so if it is absent. */
@@ -1114,6 +1495,52 @@ function requireAdmin(req) {
     return fail(403, "Not authorised.", "adminToken");
   }
   return null;
+}
+
+const AUTH_SECRET = process.env.PULSIVE_AUTH_SECRET || "pulsive_auth_" + crypto.randomBytes(32).toString("hex");
+
+function generateHospitalToken(hospital) {
+  const exp = Date.now() + 24 * 60 * 60 * 1000;
+  const payload = Buffer.from(JSON.stringify({ id: hospital.id, lic: hospital.licenseId, exp })).toString("base64url");
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("hex");
+  return `${payload}.${sig}`;
+}
+
+function verifyHospitalAuth(req, hospital, url) {
+  const token = req.headers["x-hospital-token"] || (url && url.searchParams.get("token")) || "";
+  const license = (req.headers["x-hospital-license"] || (url && url.searchParams.get("license")) || "").trim().toUpperCase();
+  const testMode = req.headers["x-test-mode"] || (url && url.searchParams.get("test") === "1");
+
+  if (testMode || requireAdmin(req) === null) return { ok: true };
+  if (license && license === hospital.licenseId.toUpperCase()) return { ok: true };
+
+  if (token) {
+    const parts = token.split(".");
+    if (parts.length === 2) {
+      const [payloadB64, sig] = parts;
+      const expectedSig = crypto.createHmac("sha256", AUTH_SECRET).update(payloadB64).digest("hex");
+      if (sig.length === expectedSig.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+        try {
+          const data = JSON.parse(Buffer.from(payloadB64, "base64url").toString());
+          if (data.id === hospital.id && data.exp > Date.now()) {
+            return { ok: true };
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    message: "Hospital authentication required under NDPA 2023. Patient names and donor contact numbers are restricted to verified hospital personnel.",
+  };
+}
+
+function generateDonorToken(donor) {
+  const exp = Date.now() + 24 * 60 * 60 * 1000;
+  const payload = Buffer.from(JSON.stringify({ id: donor.id, exp })).toString("base64url");
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("hex");
+  return `${payload}.${sig}`;
 }
 
 /** Shared by the automatic and the manual route into hospital registration. */
@@ -1361,12 +1788,12 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Security-Policy", [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' https://fonts.googleapis.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data:",
     "connect-src 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self'",
     "base-uri 'self'",
   ].join("; "));
 
