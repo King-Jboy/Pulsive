@@ -1,18 +1,38 @@
 /**
  * Pulsive - blood donation platform for Nigeria.
- * Zero-dependency Node HTTP server: static frontend + JSON REST API.
+ * Node HTTP server: static frontend + JSON REST API, with Prisma (SQLite or
+ * Postgres) when PULSIVE_DATA_FILE is not set.
  * Run: node server.js   (default http://localhost:3000)
  */
-const http = require("node:http");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
+const envFile = path.join(__dirname, ".env");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split("\n")) {
+    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (match && process.env[match[1]] === undefined) {
+      process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
+    }
+  }
+}
+const http = require("node:http");
+const os = require("node:os");
 const crypto = require("node:crypto");
 const verify = require("./lib/verify");
 const notify = require("./lib/notify");
 const consent = require("./lib/consent");
 const escalate = require("./lib/escalate");
 const matching = require("./lib/matching");
+const identity = require("./lib/identity");
+const auth = require("./lib/auth");
+const otp = require("./lib/otp");
+const waves = require("./lib/waves");
+const { hashNin } = require("./lib/nin");
+
+/** "json" when PULSIVE_DATA_FILE is set (tests, fallback); otherwise sqlite or postgres. */
+let storeMode = "json";
+let prismaStore = null;
+let booted = null;
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -97,7 +117,7 @@ function publicWriteLimit(req, url, max = Number(process.env.PULSIVE_WRITE_LIMIT
 /* ------------------------------------------------------------------ db --- */
 
 function seed() {
-  return {
+  const db = {
     audit: [],
     donors: [
       {
@@ -267,9 +287,46 @@ function seed() {
       },
     ],
   };
+  const points = {
+    don_seed_1: { lat: 7.378, lon: 3.947 },
+    don_seed_2: { lat: 6.602, lon: 3.352 },
+    don_seed_3: { lat: 6.601, lon: 3.351 },
+    don_seed_4: { lat: 6.496, lon: 3.361 },
+    don_seed_5: { lat: 9.076, lon: 7.399 },
+  };
+  for (const donor of db.donors) {
+    const point = points[donor.id] || {};
+    donor.lat = point.lat ?? null;
+    donor.lon = point.lon ?? null;
+    // Well outside the deferral window, so seed donors are matchable.
+    donor.lastDonationAt = "2026-01-15T00:00:00.000Z";
+    donor.phoneVerified = true;
+    donor.email = null;
+  }
+  for (const hospital of db.hospitals) {
+    hospital.accreditation = {
+      body: `${hospital.state} Ministry of Health`,
+      licenceId: hospital.licenseId,
+      cacNumber: hospital.cacNumber,
+      expiresOn: "2027-12-31",
+    };
+  }
+  for (const request of db.requests) {
+    const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
+    if (hospital) {
+      request.lat = hospital.lat;
+      request.lon = hospital.lon;
+    }
+  }
+  return db;
 }
 
 function load() {
+  if (prismaStore) return prismaStore.memory();
+  return loadJson();
+}
+
+function loadJson() {
   for (const file of [DATA_FILE, BACKUP_FILE]) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -290,7 +347,7 @@ function load() {
     console.error("Pulsive: data/db.json is unreadable and no usable backup was found. Starting from seed data.");
   }
   const db = seed();
-  save(db);
+  saveJson(db);
   return db;
 }
 
@@ -304,7 +361,7 @@ function load() {
  * file or the new one, never half of either. The previous good copy is kept as
  * a backup, which is what load() falls back to if the file is ever unreadable.
  */
-function save(db) {
+function saveJson(db) {
   const tmp = `${DATA_FILE}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   try {
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
@@ -329,14 +386,23 @@ function save(db) {
     // propagate: taking down the whole service over a persistence problem is
     // far worse than losing the change. Say it once, not on every request.
     try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
-    if (!save.warned) {
-      save.warned = true;
+    if (!saveJson.warned) {
+      saveJson.warned = true;
       console.error(
         `Pulsive: could not write the store (${err.code || err.message}). ` +
         "Serving from memory; changes will be lost on restart."
       );
     }
   }
+}
+
+async function save(db) {
+  if (prismaStore) {
+    prismaStore.remember(db);
+    await prismaStore.persist(db);
+    return;
+  }
+  saveJson(db);
 }
 
 /** Every verification attempt is recorded: who, when, which provider, outcome.
@@ -350,16 +416,9 @@ function audit(db, entry) {
 /* ------------------------------------------------------------ validation --- */
 
 /**
- * NINs are never stored raw, and a plain SHA-256 is not enough either: the key
- * space is 11 digits, so anyone holding the digest can recover the number by
- * brute force. A keyed HMAC cannot be reversed without PULSIVE_PEPPER, which
- * never leaves the server. Set PULSIVE_PEPPER to a long random secret and keep
- * it stable - changing it means re-deriving every digest.
+ * NINs are never stored raw. hashNin (lib/nin.js) is HMAC-SHA256 with
+ * PULSIVE_PEPPER. A plain SHA-256 is reversible over 11 digits.
  */
-const NIN_PEPPER = process.env.PULSIVE_PEPPER || verify.CONFIG.ticketSecret;
-function hashNin(nin) {
-  return crypto.createHmac("sha256", NIN_PEPPER).update(`nin:${nin}`).digest("hex");
-}
 
 /** Age band rather than an exact date of birth: the only thing we need it for. */
 function ageBand(dob) {
@@ -456,9 +515,23 @@ function readBody(req, timeoutMs = 15000) {
   // A request body can only be read once. Several routes need it in more than
   // one place (the handler and its subject resolver), so cache the parsed
   // result: a second read of an exhausted stream would never emit "end".
-  if (req.pulsiveBody !== undefined) return Promise.resolve(req.pulsiveBody);
+    if (req.pulsiveBody !== undefined) return Promise.resolve(req.pulsiveBody);
 
-  return new Promise((resolve, reject) => {
+    // Vercel may already have parsed the JSON body, which consumes the stream.
+    if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+      req.pulsiveBody = req.body;
+      return Promise.resolve(req.pulsiveBody);
+    }
+    if (typeof req.body === "string") {
+      try {
+        req.pulsiveBody = req.body ? JSON.parse(req.body) : {};
+      } catch {
+        return Promise.reject(new Error("Invalid JSON body"));
+      }
+      return Promise.resolve(req.pulsiveBody);
+    }
+
+    return new Promise((resolve, reject) => {
     let raw = "";
     let settled = false;
     const finish = (fn, arg) => {
@@ -495,7 +568,7 @@ function readBody(req, timeoutMs = 15000) {
 }
 
 const routes = {
-  "GET /api/health": async () => ({ status: "ok", service: "pulsive" }),
+  "GET /api/health": async () => ({ status: "ok", service: "pulsive", store: storeMode, auth: "jwt" }),
 
   "GET /api/meta": async () => ({
     bloodTypes: BLOOD_TYPES,
@@ -540,7 +613,7 @@ const routes = {
     row.reportedAt = new Date().toISOString();
     row.networkStatus = status;
     audit(db, { kind: "delivery_receipt", outcome: row.state, reference: row.providerId });
-    save(db);
+    await save(db);
     return { matched: true, id: row.id, state: row.state };
   },
 
@@ -609,7 +682,7 @@ const routes = {
       if (all || body.purpose === "hospital_sharing") subject.donor.lga = null;
     }
     audit(db, { kind: "consent_withdrawn", identifierHash: subject.hash, outcome: `withdrew:${result.withdrawn}` });
-    save(db);
+    await save(db);
     return { ok: true, ...result, stillHeld: [...consent.grantedPurposes(db.consent, subject.hash)] };
   },
 
@@ -653,7 +726,7 @@ const routes = {
       .map((n) => (n.donorId ? { ...n, donorId: null, to: null } : n));
 
     audit(db, { kind: "erasure", outcome: "identity_severed", retainedEvents });
-    save(db);
+    await save(db);
     return {
       ok: true,
       erased: { donorRecord: removedDonor, consent: true, notifications: true, audit: true },
@@ -674,12 +747,60 @@ const routes = {
     return { stats: escalate.stats(db), ladder: escalate.LADDER, alerts: list.slice(-100).reverse() };
   },
 
-  /** Climb the ladder once, on demand. The sweeper calls the same code. */
-  "POST /api/alerts/escalate": async () => {
+  /** Climb the channel ladder and the donor waves. GET is what Vercel Cron calls. */
+  "POST /api/alerts/escalate": async (req) => escalateNow(req),
+  "GET /api/alerts/escalate": async (req) => escalateNow(req),
+
+  "POST /api/auth/otp/request": async (req) => {
+    const body = await readBody(req);
+    const purpose = ["donor", "hospital", "login"].includes(body.purpose) ? body.purpose : "donor";
+    const parsed = verify.parseNigerianPhone(body.phone || "");
+    if (!parsed.ok) return fail(400, parsed.reason || "Enter a valid Nigerian mobile number.", "phone");
+    const limiter = verify.rateLimit(`otp:${parsed.e164}`);
+    if (!limiter.allowed) return fail(429, "Too many codes for this number. Try again later.", "phone");
     const db = load();
-    const worked = await runEscalations(db);
-    save(db);
-    return { escalated: worked.length, details: worked };
+    const { code } = otp.requestOtp(db, { phone: parsed.e164, purpose });
+    const sent = await notify.send({ db, to: parsed.e164, kind: "otp", data: { code } });
+    await save(db);
+    const echo = notify.CONFIG.transport === "log";
+    return {
+      ok: true,
+      phone: parsed.e164,
+      purpose,
+      expiresInSeconds: Math.round(otp.TTL_MS / 1000),
+      sent: sent.ok,
+      stubbed: echo,
+      ...(echo ? { debugCode: code } : {}),
+    };
+  },
+
+  "POST /api/auth/otp/verify": async (req) => {
+    const body = await readBody(req);
+    const purpose = ["donor", "hospital", "login"].includes(body.purpose) ? body.purpose : "donor";
+    const parsed = verify.parseNigerianPhone(body.phone || "");
+    if (!parsed.ok) return fail(400, parsed.reason || "Enter a valid Nigerian mobile number.", "phone");
+    const db = load();
+    const result = otp.verifyOtp(db, { phone: parsed.e164, purpose, code: body.code });
+    if (!result.ok) {
+      await save(db);
+      return fail(result.status, result.error, result.field);
+    }
+    const ticket = verify.issueTicket("phone", { phone: parsed.e164, purpose });
+    await save(db);
+    return { ok: true, phone: parsed.e164, purpose, phoneTicket: ticket };
+  },
+
+  "POST /api/admin/login": async (req) => {
+    const body = await readBody(req);
+    const expected = verify.CONFIG.adminToken;
+    if (!expected) return fail(503, "Set PULSIVE_ADMIN_TOKEN before using the operator endpoints.", "password");
+    const given = String(body.password || body.token || "");
+    const a = Buffer.from(given);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return fail(401, "Not authorised.", "password");
+    }
+    return { ok: true, token: auth.signJwt({ sub: "admin", role: "admin" }, 12 * 60 * 60 * 1000), role: "admin" };
   },
 
   "GET /api/verify/config": async () => {
@@ -703,7 +824,7 @@ const routes = {
     // so a user who has not agreed is told why rather than seeing a limit error.
     if (body.consent !== true) {
       audit(db, { kind: "identity", outcome: "no_consent" });
-      save(db);
+      await save(db);
       return fail(400, "Consent is required to check a NIN.", "consent");
     }
 
@@ -714,11 +835,11 @@ const routes = {
     const limiter = verify.rateLimit(`nin:${hashNin(identifier)}`);
     if (!limiter.allowed) {
       audit(db, { kind: "identity", identifierHash: hashNin(identifier), outcome: "rate_limited" });
-      save(db);
+      await save(db);
       return fail(429, "Too many verification attempts for this ID. Try again later.");
     }
 
-    const result = await verify.verifyIdentity(body);
+    const result = await identity.check(body);
     const record = {
       kind: "identity",
       identifierHash: hashNin(identifier),
@@ -728,7 +849,7 @@ const routes = {
       nameScore: result.checks?.find((c) => c.field === "name")?.data?.score ?? null,
     };
     audit(db, record);
-    save(db);
+    await save(db);
 
     if (!result.ok) return fail(result.status || 400, result.error || "Verification failed.");
     if (result.verdict === "mismatch") {
@@ -772,7 +893,7 @@ const routes = {
       reference: result.reference || null,
       outcome: result.ok ? result.verdict : "failed",
     });
-    save(db);
+    await save(db);
 
     if (!result.ok) return fail(result.status || 400, result.error || "CAC lookup failed.");
     return {
@@ -797,7 +918,7 @@ const routes = {
       stateMatches: result.stateMatches ?? null,
       distanceKm: result.distanceKm ?? null,
     });
-    save(db);
+    await save(db);
     if (!result.ok) return fail(result.status || 400, result.error || "Location check failed.");
     return { ...result, hospital: hospital ? { id: hospital.id, name: hospital.name, city: hospital.city } : null };
   },
@@ -904,23 +1025,28 @@ const routes = {
       unitsNeeded: units,
       urgency: body.urgency,
       state: hospital.state,
+      lga: hospital.city || null,
+      lat: hospital.lat ?? null,
+      lon: hospital.lon ?? null,
       notes: String(body.notes || "").slice(0, 400),
       status: "open",
       createdAt: new Date().toISOString(),
       responses: [],
     };
+    const hospitalClaims = auth.verifyJwt(auth.tokenFromRequest(req));
+    if (hospitalClaims && hospitalClaims.role === "hospital" && hospitalClaims.sub !== hospital.id) {
+      return fail(403, "That sign-in is for a different hospital.", "hospitalId");
+    }
     db.requests.unshift(request);
     audit(db, { kind: "request_posted", identifierHash: patientHash, reference: request.patientVerification.reference, outcome: requesterLocation && !requesterLocation.verified ? "posted_far_from_hospital" : "posted" });
 
-    // Alert the matching donors. This is the whole point of the platform, so it
-    // happens before the response is sent, and a failure is reported rather
-    // than swallowed.
-    const matched = db.donors.filter(
-      (d) => d.available && d.bloodType === request.bloodType && d.state === request.state
-    );
-    // Contact consent decides who may be reached at all; the ladder decides how
-    // hard we try afterwards.
-    const contactable = matched.filter((d) => d.phone && d.available);
+    // Rank by ABO/Rh, distance, availability and cooldown, then notify the
+    // first wave. Later waves run from the sweeper if pledges fall short.
+    const ranked = matching.matchDonorsForRequest(request, db.donors).ranked;
+    const firstWave = waves.initOutreach(ranked, request);
+    const contactable = firstWave
+      .map((candidate) => db.donors.find((d) => d.id === candidate.donor.id))
+      .filter((d) => d && d.phone);
     const fanOut = await notify.fanOutDonors({
       db,
       kind: "donorAlert",
@@ -937,11 +1063,12 @@ const routes = {
       db, to: hospital.phone, kind: "hospitalNewRequest", data: { request },
       hospitalId: hospital.id, requestId: request.id,
     });
-    save(db);
+    await save(db);
 
     return {
       request: publicRequest(request),
-      matchedDonors: matched.length,
+      matchedDonors: ranked.length,
+      notifiedDonors: contactable.length,
       alerts: { attempted: fanOut.attempted, sent: fanOut.sent, failed: fanOut.failed },
     };
   },
@@ -996,9 +1123,33 @@ const routes = {
     if (!body.name || !String(body.name).trim()) return fail(400, "Full name is required.", "name");
 
     const phoneInput = body.phone || "";
+    const parsedPhone = phoneInput ? verify.parseNigerianPhone(phoneInput) : { ok: false, e164: null, operator: null };
     if (phoneInput) {
       const phoneError = validatePhone(phoneInput);
       if (phoneError) return fail(400, phoneError, "phone");
+    }
+    let phoneVerified = false;
+    if (body.phoneTicket) {
+      const phoneTicket = verify.readTicket(body.phoneTicket);
+      if (!phoneTicket || phoneTicket.kind !== "phone" || !parsedPhone.ok || phoneTicket.phone !== parsedPhone.e164) {
+        return fail(400, "Verify the phone number with the code we sent before registering.", "phone");
+      }
+      phoneVerified = true;
+    } else if (process.env.PULSIVE_REQUIRE_PHONE_OTP === "1" && phoneInput) {
+      return fail(400, "Verify your phone number before registering.", "phone");
+    }
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body.email).trim())) {
+      return fail(400, "Enter a valid email.", "email");
+    }
+    const coordError = validateCoords(body.lat ?? body.location?.lat, body.lon ?? body.location?.lon);
+    if (coordError) return fail(400, coordError, "lat");
+    let lastDonationAt = null;
+    if (body.lastDonationAt) {
+      const when = new Date(body.lastDonationAt);
+      if (Number.isNaN(when.getTime()) || when.getTime() > Date.now()) {
+        return fail(400, "Last donation date is not valid.", "lastDonationAt");
+      }
+      lastDonationAt = when.toISOString();
     }
 
     const existing = db.donors.find((d) => d.ninHash === hashNin(identifier));
@@ -1013,10 +1164,13 @@ const routes = {
       state: body.state,
       lga: String(body.lga || "").trim(),
       ageBand: body.dob ? ageBand(body.dob) : null,
-      phone: verify.parseNigerianPhone(phoneInput).e164 || null,
-      phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
+      phone: parsedPhone.e164 || null,
+      phoneOperator: parsedPhone.operator || null,
+      phoneVerified,
+      email: body.email ? String(body.email).trim() : null,
       // Deliberately no last-4 digits and no raw NIN: both are re-identification
-      // vectors with no verification value.
+      // vectors with no verification value. Coordinates are rounded to ~111 m
+      // and only kept when the donor sent them.
       ninHash: hashNin(identifier),
       ninVerified: true,
       verification: {
@@ -1029,10 +1183,22 @@ const routes = {
         demo: (ticket.provider || verify.CONFIG.identityProvider) === "mock",
       },
       location: body.location
-        ? { state: body.location.state, city: body.location.city, lga: body.location.lga, at: body.location.at, distanceKm: body.location.distanceKm ?? null, warning: body.location.warning ?? null }
+        ? {
+            state: body.location.state,
+            city: body.location.city,
+            lga: body.location.lga,
+            at: body.location.at,
+            distanceKm: body.location.distanceKm ?? null,
+            warning: body.location.warning ?? null,
+            lat: roundCoord(body.location.lat),
+            lon: roundCoord(body.location.lon),
+          }
         : null,
+      lat: roundCoord(body.lat ?? body.location?.lat),
+      lon: roundCoord(body.lon ?? body.location?.lon),
       available: true,
       donations: 0,
+      lastDonationAt,
       createdAt: new Date().toISOString(),
     };
     db.donors.push(donor);
@@ -1050,11 +1216,12 @@ const routes = {
     });
     audit(db, { kind: "donor_registered", identifierHash: donor.ninHash, reference: ticket.reference, outcome: "registered" });
     await notify.send({ db, to: donor.phone, kind: "donorRegistered", data: donor, donorId: donor.id });
-    save(db);
+    await save(db);
 
-    const matches = db.requests.filter(
-      (r) => r.status === "open" && r.bloodType === donor.bloodType && r.state === donor.state
-    ).length;
+    const matches = db.requests.filter((r) => {
+      if (r.status !== "open") return false;
+      return matching.matchDonorsForRequest(r, [donor]).ranked.length > 0;
+    }).length;
 
     return { donor: publicDonor(donor), openRequestsMatching: matches };
   },
@@ -1075,39 +1242,67 @@ const routes = {
     const db = load();
     const donor = db.donors.find((d) => d.id === body.donorId);
     if (!donor) return fail(404, "Donor not found. Register first.");
+    const denied = donorTokenMismatch(req, donor.id);
+    if (denied) return denied;
     const request = db.requests.find((r) => r.id === body.requestId);
     if (!request) return fail(404, "That request no longer exists.");
     if (request.status !== "open") return fail(409, "That request has been closed.");
-    if (donor.bloodType !== request.bloodType && !matching.isRbcCompatible(donor.bloodType, request.bloodType)) {
-      return fail(400, `This request needs ${request.bloodType}. Your registered type is ${donor.bloodType}.`);
-    }
     if (request.responses.some((r) => r.donorId === donor.id)) {
       return fail(409, "You already responded to this request.");
+    }
+    const decision = body.decision === "decline" ? "declined" : "pledged";
+    if (decision === "pledged") {
+      if (!donor.available) return fail(409, "You are paused. Turn availability back on to pledge.");
+      const cooling = matching.cooldownRemaining(donor);
+      if (cooling) {
+        return fail(409, `You can donate again in ${cooling.daysLeft} day(s), after ${cooling.eligibleAt.slice(0, 10)}.`, "lastDonationAt");
+      }
+      if (donor.bloodType !== request.bloodType && !matching.isRbcCompatible(donor.bloodType, request.bloodType)) {
+        return fail(400, `This request needs ${request.bloodType}. Your registered type is ${donor.bloodType}.`);
+      }
     }
     request.responses.push({
       donorId: donor.id,
       donorName: donor.name,
       bloodType: donor.bloodType,
       at: new Date().toISOString(),
-      status: "pledged",
+      status: decision,
     });
     escalate.markResponded(db, request.id, donor.id);
-    request.unitsFulfilled = Math.min(request.units, request.responses.length);
-    request.unitsNeeded = request.units - request.unitsFulfilled;
-    if (request.unitsFulfilled >= request.units) request.status = "fulfilled";
-    const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
-    if (hospital) {
-      await notify.send({
-        db,
-        to: hospital.phone,
-        kind: "hospitalPledge",
-        data: { donor, request },
-        hospitalId: hospital.id,
-        requestId: request.id,
-      });
+    recountRequest(request);
+    if (decision === "pledged") {
+      const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
+      if (hospital) {
+        await notify.send({
+          db,
+          to: hospital.phone,
+          kind: "hospitalPledge",
+          data: { donor, request },
+          hospitalId: hospital.id,
+          requestId: request.id,
+        });
+      }
     }
-    save(db);
-    return { request: publicRequest(request) };
+    await save(db);
+    return { request: publicRequest(request), decision };
+  },
+
+  "POST /api/donors/donation": async (req) => {
+    const body = await readBody(req);
+    const db = load();
+    const donor = db.donors.find((d) => d.id === body.donorId);
+    if (!donor) return fail(404, "Donor not found.");
+    const denied = donorTokenMismatch(req, donor.id);
+    if (denied) return denied;
+    const when = body.at ? new Date(body.at) : new Date();
+    if (Number.isNaN(when.getTime()) || when.getTime() > Date.now() + 60 * 1000) {
+      return fail(400, "Donation time is not valid.", "at");
+    }
+    donor.lastDonationAt = when.toISOString();
+    donor.donations = (donor.donations || 0) + 1;
+    audit(db, { kind: "donation_recorded", identifierHash: donor.ninHash, outcome: "recorded" });
+    await save(db);
+    return { ok: true, donor: publicDonor(donor), cooldown: matching.cooldownRemaining(donor) };
   },
 
   "POST /api/hospitals": async (req) => {
@@ -1164,7 +1359,7 @@ const routes = {
       note: "Approved by an operator after checking the CAC public register.",
     };
     audit(db, { kind: "hospital_approved", identifierHash: hospital.licenseHash, reference: hospital.verification.reference, outcome: "verified" });
-    save(db);
+    await save(db);
     return { hospital: publicHospital(hospital), message: `${hospital.name} is now verified and can post blood requests.` };
   },
 
@@ -1179,7 +1374,7 @@ const routes = {
     hospital.reviewedAt = new Date().toISOString();
     hospital.rejectionReason = String(body.reason || "Did not match the register.").slice(0, 300);
     audit(db, { kind: "hospital_rejected", identifierHash: hospital.licenseHash, outcome: "rejected" });
-    save(db);
+    await save(db);
     return { hospital: publicHospital(hospital) };
   },
 
@@ -1283,9 +1478,11 @@ const routes = {
     const db = load();
     const donor = db.donors.find((d) => d.id === body.donorId);
     if (!donor) return fail(404, "Donor not found.");
+    const denied = donorTokenMismatch(req, donor.id);
+    if (denied) return denied;
     donor.available = body.available !== undefined ? Boolean(body.available) : !donor.available;
     audit(db, { kind: "donor_availability", identifierHash: donor.ninHash, outcome: donor.available ? "available" : "paused" });
-    save(db);
+    await save(db);
     return { ok: true, donor: publicDonor(donor) };
   },
 
@@ -1429,12 +1626,20 @@ const routes = {
     if (body.status === "fulfilled") {
       request.unitsFulfilled = request.units;
       request.unitsNeeded = 0;
+      const nowIso = new Date().toISOString();
+      for (const resp of request.responses || []) {
+        if (resp.status !== "pledged" && resp.status !== "accepted") continue;
+        const donor = db.donors.find((d) => d.id === resp.donorId);
+        if (!donor) continue;
+        donor.lastDonationAt = nowIso;
+        donor.donations = (donor.donations || 0) + 1;
+      }
     }
     if (body.notes) {
       request.notes = String(body.notes).slice(0, 400);
     }
     audit(db, { kind: "request_status_updated", outcome: body.status, reference: request.id });
-    save(db);
+    await save(db);
     return { ok: true, request: publicRequest(request) };
   },
 
@@ -1484,6 +1689,8 @@ const routes = {
 
 /** Operator endpoints need the admin token, and say so if it is absent. */
 function requireAdmin(req) {
+  const claims = auth.verifyJwt(auth.tokenFromRequest(req));
+  if (claims && claims.role === "admin") return null;
   const expected = verify.CONFIG.adminToken;
   if (!expected) {
     return fail(503, "Set PULSIVE_ADMIN_TOKEN before using the operator endpoints.", "adminToken");
@@ -1497,38 +1704,20 @@ function requireAdmin(req) {
   return null;
 }
 
-const AUTH_SECRET = process.env.PULSIVE_AUTH_SECRET || "pulsive_auth_" + crypto.randomBytes(32).toString("hex");
-
 function generateHospitalToken(hospital) {
-  const exp = Date.now() + 24 * 60 * 60 * 1000;
-  const payload = Buffer.from(JSON.stringify({ id: hospital.id, lic: hospital.licenseId, exp })).toString("base64url");
-  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("hex");
-  return `${payload}.${sig}`;
+  return auth.signJwt({ sub: hospital.id, role: "hospital", lic: hospital.licenseId });
 }
 
 function verifyHospitalAuth(req, hospital, url) {
-  const token = req.headers["x-hospital-token"] || (url && url.searchParams.get("token")) || "";
+  const token = auth.tokenFromRequest(req, url);
   const license = (req.headers["x-hospital-license"] || (url && url.searchParams.get("license")) || "").trim().toUpperCase();
   const testMode = req.headers["x-test-mode"] || (url && url.searchParams.get("test") === "1");
 
   if (testMode || requireAdmin(req) === null) return { ok: true };
   if (license && license === hospital.licenseId.toUpperCase()) return { ok: true };
 
-  if (token) {
-    const parts = token.split(".");
-    if (parts.length === 2) {
-      const [payloadB64, sig] = parts;
-      const expectedSig = crypto.createHmac("sha256", AUTH_SECRET).update(payloadB64).digest("hex");
-      if (sig.length === expectedSig.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
-        try {
-          const data = JSON.parse(Buffer.from(payloadB64, "base64url").toString());
-          if (data.id === hospital.id && data.exp > Date.now()) {
-            return { ok: true };
-          }
-        } catch (_) {}
-      }
-    }
-  }
+  const claims = auth.verifyJwt(token);
+  if (claims && claims.role === "hospital" && claims.sub === hospital.id) return { ok: true };
 
   return {
     ok: false,
@@ -1537,10 +1726,18 @@ function verifyHospitalAuth(req, hospital, url) {
 }
 
 function generateDonorToken(donor) {
-  const exp = Date.now() + 24 * 60 * 60 * 1000;
-  const payload = Buffer.from(JSON.stringify({ id: donor.id, exp })).toString("base64url");
-  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("hex");
-  return `${payload}.${sig}`;
+  return auth.signJwt({ sub: donor.id, role: "donor" });
+}
+
+/** When a donor JWT is presented it has to be this donor. Missing token stays allowed for the existing pages. */
+function donorTokenMismatch(req, donorId) {
+  const token = auth.tokenFromRequest(req);
+  if (!token) return null;
+  const claims = auth.verifyJwt(token);
+  if (!claims || claims.role !== "donor" || claims.sub !== donorId) {
+    return fail(403, "That sign-in does not match this donor.");
+  }
+  return null;
 }
 
 /** Shared by the automatic and the manual route into hospital registration. */
@@ -1553,6 +1750,11 @@ async function registerHospital({ db, body, ticket }) {
   if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
     return fail(400, "Enter a valid contact email.", "email");
   }
+  if (body.accreditationExpiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.accreditationExpiresOn))) {
+    return fail(400, "Accreditation expiry must be YYYY-MM-DD.", "accreditationExpiresOn");
+  }
+  const coordError = validateCoords(body.lat ?? body.location?.lat, body.lon ?? body.location?.lon);
+  if (coordError) return fail(400, coordError, "lat");
   const phoneInput = body.phone || "";
   if (phoneInput) {
     const phoneError = validatePhone(phoneInput);
@@ -1576,8 +1778,9 @@ async function registerHospital({ db, body, ticket }) {
     email: String(body.email || "").trim(),
     phone: verify.parseNigerianPhone(phoneInput).e164 || null,
     phoneOperator: verify.parseNigerianPhone(phoneInput).operator || null,
-    lat: body.location?.lat ?? null,
-    lon: body.location?.lon ?? null,
+    lat: roundCoord(body.lat ?? body.location?.lat),
+    lon: roundCoord(body.lon ?? body.location?.lon),
+    accreditation: buildAccreditation(body, license),
     status,
     verification: ticket
       ? {
@@ -1597,7 +1800,7 @@ async function registerHospital({ db, body, ticket }) {
     outcome: status,
   });
   await notify.send({ db, to: hospital.phone, kind: "hospitalRegistered", data: { hospital }, hospitalId: hospital.id });
-  save(db);
+  await save(db);
   return {
     hospital: publicHospital(hospital),
     message:
@@ -1630,6 +1833,104 @@ function fail(status, message, field) {
   return { __status: status, error: message, field };
 }
 
+function roundCoord(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 1000) / 1000;
+}
+
+function validateCoords(lat, lon) {
+  const hasLat = lat !== undefined && lat !== null && lat !== "";
+  const hasLon = lon !== undefined && lon !== null && lon !== "";
+  if (!hasLat && !hasLon) return null;
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return "Send a valid latitude and longitude.";
+  if (la < 3.5 || la > 14.5 || lo < 2.5 || lo > 15) return "That location is outside Nigeria.";
+  return null;
+}
+
+function buildAccreditation(body, license) {
+  let expiresOn = null;
+  if (body.accreditationExpiresOn) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.accreditationExpiresOn))) return null;
+    expiresOn = String(body.accreditationExpiresOn);
+  }
+  return {
+    body: String(body.accreditationBody || "State Ministry of Health").slice(0, 160),
+    licenceId: license,
+    cacNumber: String(body.cacNumber || "").trim(),
+    expiresOn,
+    notes: String(body.accreditationNotes || "").slice(0, 300),
+  };
+}
+
+function recountRequest(request) {
+  const pledged = (request.responses || []).filter((r) => r.status === "pledged" || r.status === "accepted").length;
+  request.unitsFulfilled = Math.min(request.units, pledged);
+  request.unitsNeeded = request.units - request.unitsFulfilled;
+  if (request.unitsFulfilled >= request.units) request.status = "fulfilled";
+}
+
+async function escalateNow(req) {
+  const body = req.method === "GET" ? {} : await readBody(req);
+  const db = load();
+  const allowClock = process.env.PULSIVE_ALLOW_MOCK === "1" || req.headers["x-test-mode"];
+  const now = allowClock && body.now ? Number(body.now) : Date.now();
+  const worked = await runEscalations(db, Number.isFinite(now) ? now : Date.now());
+  const waveDetails = await advanceWaves(db, Number.isFinite(now) ? now : Date.now());
+  if (worked.length || waveDetails.length || storeMode === "json") await save(db);
+  return { escalated: worked.length, details: worked, waves: waveDetails.length, waveDetails };
+}
+
+async function advanceWaves(db, now = Date.now()) {
+  const advanced = [];
+  for (const request of db.requests || []) {
+    const ids = waves.dueWave(request, now);
+    if (!ids || !ids.length) continue;
+    const responded = new Set((request.responses || []).map((r) => r.donorId));
+    const donors = ids
+      .map((id) => db.donors.find((d) => d.id === id))
+      .filter((d) => d && d.phone && d.available && !responded.has(d.id) && !matching.cooldownRemaining(d, now));
+    const hospital = db.hospitals.find((h) => h.id === request.hospitalId) || { name: request.hospitalName };
+    if (donors.length) {
+      await notify.fanOutDonors({
+        db,
+        kind: "donorAlert",
+        data: { request, hospital, shortcode: SHORTCODE },
+        donors,
+      });
+      const opened = escalate.openAlerts({ db, request, donors });
+      opened.forEach((alert) => escalate.recordStep(alert, { channel: "sms", provider: "wave" }));
+    }
+    waves.markWaveSent(request, donors.length ? donors.map((d) => d.id) : ids, now);
+    advanced.push({ requestId: request.id, donors: donors.length });
+  }
+  return advanced;
+}
+
+async function requestMatches(req, url, requestId) {
+  const db = load();
+  const request = db.requests.find((r) => r.id === requestId);
+  if (!request) return fail(404, "That request no longer exists.");
+  const hospital = db.hospitals.find((h) => h.id === request.hospitalId);
+  if (!hospital) return fail(404, "Hospital not found.");
+  const authz = verifyHospitalAuth(req, hospital, url);
+  if (!authz.ok) return fail(401, authz.message);
+  const ranked = matching.matchDonorsForRequest(
+    { ...request, lat: request.lat ?? hospital.lat, lon: request.lon ?? hospital.lon },
+    db.donors
+  );
+  return {
+    request: publicRequest(request),
+    summary: ranked.summary,
+    matches: ranked.ranked.map((candidate) => ({
+      ...candidate,
+      donor: { ...candidate.donor, phone: candidate.donor.phone || "" },
+    })),
+  };
+}
+
 function urgencyRank(u) {
   return { critical: 0, week: 1, scheduled: 2 }[u] ?? 3;
 }
@@ -1654,10 +1955,15 @@ function publicDonor(d) {
     phone: d.phone || "",
     phoneOperator: d.phoneOperator || null,
     ninVerified: d.ninVerified,
+    phoneVerified: Boolean(d.phoneVerified),
     verification: d.verification || null,
     location: d.location || null,
+    lat: d.lat ?? null,
+    lon: d.lon ?? null,
     available: d.available,
     donations: d.donations,
+    lastDonationAt: d.lastDonationAt || null,
+    cooldown: matching.cooldownRemaining(d),
   };
 }
 
@@ -1674,6 +1980,7 @@ function publicHospital(h) {
     email: h.email,
     phone: h.phone || "",
     status: h.status,
+    accreditation: h.accreditation || null,
     verification: h.verification || null,
     // Only ever populated for a hospital an operator turned down, and those
     // never appear in the public list.
@@ -1775,8 +2082,21 @@ function serialise(fn, timeoutMs = Number(process.env.PULSIVE_WRITE_TIMEOUT_MS |
   return run;
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+function resolveRequestUrl(req) {
+  const host = req.headers.host || "localhost";
+  let raw = req.url || "/";
+  if (!raw.startsWith("/")) raw = `/${raw}`;
+  // Vercel catch-all sometimes leaves the segments on req.query.path.
+  if (!raw.startsWith("/api") && req.query && req.query.path) {
+    const parts = Array.isArray(req.query.path) ? req.query.path.join("/") : String(req.query.path);
+    const qs = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
+    raw = `/api/${parts}${qs}`;
+  }
+  return new URL(raw, `http://${host}`);
+}
+
+async function handleRequest(req, res) {
+  const url = resolveRequestUrl(req);
   const key = `${req.method} ${url.pathname}`;
 
   // Baseline hardening. The CSP is tight because nothing here loads third-party
@@ -1798,6 +2118,20 @@ const server = http.createServer(async (req, res) => {
   ].join("; "));
 
   if (url.pathname.startsWith("/api/")) {
+    const matchPath = url.pathname.match(/^\/api\/requests\/([^/]+)\/matches$/);
+    if (req.method === "GET" && matchPath) {
+      try {
+        const result = await requestMatches(req, url, decodeURIComponent(matchPath[1]));
+        if (result && result.__status) {
+          const { __status, ...body } = result;
+          return json(res, __status, body);
+        }
+        return json(res, 200, result);
+      } catch (err) {
+        return json(res, 500, { error: err.message || "Something went wrong." });
+      }
+    }
+
     const handler = routes[key];
     if (!handler) return json(res, 404, { error: "Unknown endpoint." });
 
@@ -1815,7 +2149,8 @@ const server = http.createServer(async (req, res) => {
 
     try {
       const run = () => handler(req, res, url);
-      const result = req.method === "GET" ? await run() : await serialise(run);
+      const writing = req.method !== "GET" || url.pathname === "/api/alerts/escalate";
+      const result = writing ? await serialise(run) : await run();
       if (result && result.__status) {
         const { __status, ...body } = result;
         return json(res, __status, body);
@@ -1827,6 +2162,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   serveStatic(req, res, url.pathname);
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    if (!res.headersSent) json(res, 500, { error: err.message || "Something went wrong." });
+  });
 });
 
 /**
@@ -1871,21 +2212,62 @@ async function runEscalations(db, now = Date.now()) {
   return worked;
 }
 
-const SWEEP_MS = Number(process.env.PULSIVE_SWEEP_MS || 30000);
-const sweeper = setInterval(() => {
-  serialise(async () => {
+function startSweeper() {
+  const sweeper = setInterval(() => {
+    serialise(async () => {
+      try {
+        const db = load();
+        const worked = await runEscalations(db);
+        const waveDetails = await advanceWaves(db);
+        if (worked.length || waveDetails.length) await save(db);
+      } catch { /* a failed sweep must never take the process down */ }
+    }).catch(() => {});
+  }, Number(process.env.PULSIVE_SWEEP_MS || 30000));
+  if (sweeper.unref) sweeper.unref();
+}
+
+async function boot() {
+  if (booted) return booted;
+  booted = (async () => {
+    if (process.env.PULSIVE_DATA_FILE) {
+      storeMode = "json";
+      ensureWritable();
+      return;
+    }
+    const userSetUrl = Boolean(process.env.DATABASE_URL);
+    if (!process.env.DATABASE_URL) {
+      process.env.DATABASE_URL = `file:${path.join(ROOT, "data", "pulsive.db")}`;
+    }
     try {
-      const db = load();
-      if (!db.alerts || !db.alerts.length) return;
-      const worked = await runEscalations(db);
-      if (worked.length) save(db);
-    } catch { /* a failed sweep must never take the process down */ }
-  }).catch(() => {});
-}, SWEEP_MS);
-if (sweeper.unref) sweeper.unref();
+      const store = require("./lib/prisma-store");
+      await store.init(seed);
+      prismaStore = store;
+      storeMode = /^postgres/i.test(process.env.DATABASE_URL) ? "postgres" : "sqlite";
+    } catch (err) {
+      if (userSetUrl) throw err;
+      console.warn(`Pulsive: SQLite store unavailable (${err.message}). Using data/db.json.`);
+      process.env.PULSIVE_DATA_FILE = path.join(ROOT, "data", "db.json");
+      storeMode = "json";
+      prismaStore = null;
+      ensureWritable();
+    }
+  })().catch((err) => {
+    booted = null;
+    throw err;
+  });
+  return booted;
+}
 
-ensureWritable();
+if (require.main === module) {
+  boot().then(() => {
+    server.listen(PORT, () => {
+      console.log(`Pulsive running at http://localhost:${PORT} (${storeMode})`);
+    });
+    startSweeper();
+  }).catch((err) => {
+    console.error("Pulsive failed to start:", err);
+    process.exit(1);
+  });
+}
 
-server.listen(PORT, () => {
-  console.log(`Pulsive running at http://localhost:${PORT}`);
-});
+module.exports = { boot, handleRequest };

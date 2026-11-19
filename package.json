@@ -5,14 +5,27 @@
   "description": "Pulsive - NIN-verified blood donation network for Nigeria",
   "main": "server.js",
   "scripts": {
+    "prestart": "node scripts/prepare-db.js --generate-only",
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/api.test.js && node test/features.test.js",
-    "preflight": "node preflight.js"
+    "test": "node scripts/prepare-db.js --generate-only && node test/core.test.js && node test/api.test.js && node test/features.test.js && node test/flow.test.js && node test/store.test.js",
+    "preflight": "node preflight.js",
+    "db:prepare": "node scripts/prepare-db.js",
+    "db:generate": "node scripts/prepare-db.js --generate-only",
+    "postinstall": "node scripts/prepare-db.js --generate-only"
   },
   "engines": {
     "node": ">=18"
   },
-  "keywords": ["blood-donation", "nigeria", "nin", "health"],
-  "license": "MIT"
+  "keywords": [
+    "blood-donation",
+    "nigeria",
+    "nin",
+    "health"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "prisma": "^6.19.3"
+  }
 }

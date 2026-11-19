@@ -489,7 +489,9 @@
     list.forEach((r) => {
       const isDirect = r.bloodType === currentDonor.bloodType;
       const isCompat = safeTypes.includes(r.bloodType);
-      const isAlreadyPledged = myPledges.some((p) => p.requestId === r.id);
+      const mine = myPledges.find((p) => p.requestId === r.id);
+      const isAlreadyPledged = mine && mine.pledgeStatus !== "declined";
+      const isDeclined = mine && mine.pledgeStatus === "declined";
 
       const card = document.createElement("article");
       card.className = "req";
@@ -523,8 +525,10 @@
           ${
             isAlreadyPledged
               ? `<button class="btn btn-ghost" disabled style="color:var(--green);border-color:var(--green);">✓ You Pledged</button>`
+              : isDeclined
+              ? `<button class="btn btn-ghost" disabled>Declined</button>`
               : isCompat
-              ? `<button class="btn btn-primary btn-pledge" data-id="${r.id}">I can donate</button>`
+              ? `<span style="display:flex;gap:8px;"><button class="btn btn-primary btn-pledge" data-id="${r.id}">I can donate</button><button class="btn btn-ghost btn-decline" data-id="${r.id}">Can't this time</button></span>`
               : `<span class="badge neutral" title="Your blood type (${currentDonor.bloodType}) is not red-cell compatible with ${r.bloodType}">Incompatible Type</span>`
           }
         </div>
@@ -533,29 +537,35 @@
     });
 
     // Wire pledge buttons
-    board.querySelectorAll(".btn-pledge").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const reqId = btn.dataset.id;
-        btn.disabled = true;
-        btn.textContent = "Pledging...";
-
-        try {
-          const res = await fetch("/api/donors/respond", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ donorId: currentDonor.id, requestId: reqId }),
-          });
+    const respond = async (btn, reqId, decision, pendingLabel) => {
+      btn.disabled = true;
+      btn.textContent = pendingLabel;
+      const headers = { "Content-Type": "application/json" };
+      if (donorToken && donorToken.split(".").length === 3) headers.Authorization = `Bearer ${donorToken}`;
+      try {
+        const res = await fetch("/api/donors/respond", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ donorId: currentDonor.id, requestId: reqId, decision }),
+        });
           const result = await res.json();
           if (!res.ok) throw new Error(result.error || "Could not complete pledge.");
 
-          Pulsive.toast("Thank you! The hospital has been notified of your life-saving pledge.");
+          Pulsive.toast(decision === "decline"
+            ? "Recorded. We will not chase you for this request."
+            : "Thank you! The hospital has been notified of your life-saving pledge.");
           await loadDonorData();
         } catch (err) {
           Pulsive.toast(err.message, true);
           btn.disabled = false;
-          btn.textContent = "I can donate";
+          btn.textContent = decision === "decline" ? "Can't this time" : "I can donate";
         }
-      });
+    };
+    board.querySelectorAll(".btn-pledge").forEach((btn) => {
+      btn.addEventListener("click", () => respond(btn, btn.dataset.id, "accept", "Pledging..."));
+    });
+    board.querySelectorAll(".btn-decline").forEach((btn) => {
+      btn.addEventListener("click", () => respond(btn, btn.dataset.id, "decline", "Saving..."));
     });
   }
 

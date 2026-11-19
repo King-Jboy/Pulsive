@@ -1,0 +1,88 @@
+// Local default is SQLite. scripts/prepare-db.js rewrites the provider to
+// postgresql when PULSIVE_PRISMA_PROVIDER=postgres (the Vercel build).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Whole-document snapshot. Routes read and write this object, the same shape
+/// the JSON store uses, so the HTTP layer does not care which engine is underneath.
+model Snapshot {
+  id        String   @id
+  body      String
+  updatedAt DateTime @updatedAt
+}
+
+model Donor {
+  id             String  @id
+  name           String
+  bloodType      String
+  state          String
+  lga            String  @default("")
+  phone          String?
+  email          String?
+  ninHash        String
+  ninVerified    Boolean @default(false)
+  phoneVerified  Boolean @default(false)
+  available      Boolean @default(true)
+  donations      Int     @default(0)
+  lastDonationAt String?
+  lat            Float?
+  lon            Float?
+  createdAt      String
+  payload        String
+
+  @@index([bloodType, state])
+  @@index([ninHash])
+}
+
+model Hospital {
+  id        String  @id
+  name      String
+  licenseId String
+  cacNumber String  @default("")
+  state     String
+  status    String
+  lat       Float?
+  lon       Float?
+  createdAt String
+  payload   String
+
+  @@index([status])
+  @@index([licenseId])
+}
+
+model BloodRequest {
+  id             String @id
+  hospitalId     String
+  bloodType      String
+  urgency        String
+  status         String
+  units          Int
+  unitsFulfilled Int    @default(0)
+  state          String
+  createdAt      String
+  payload        String
+
+  @@index([status, bloodType])
+  @@index([hospitalId])
+}
+
+model OtpChallenge {
+  id         String  @id
+  phone      String
+  purpose    String
+  codeHash   String
+  expiresAt  String
+  attempts   Int     @default(0)
+  consumedAt String?
+  createdAt  String
+
+  @@index([phone, purpose])
+}
