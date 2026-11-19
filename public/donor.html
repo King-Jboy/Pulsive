@@ -242,6 +242,8 @@
         at: locationResult.at,
         distanceKm: locationResult.distanceKm ?? null,
         warning: locationResult.warning ?? null,
+        lat: locationResult.lat ?? null,
+        lon: locationResult.lon ?? null,
       } : null,
     }),
     onSuccess: (result) => {
